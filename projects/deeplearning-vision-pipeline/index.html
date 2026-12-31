@@ -63,6 +63,7 @@
             <button type="button" role="tab" class="tab-btn" id="tab-col" aria-controls="panel-col" aria-selected="false" tabindex="-1" data-tab="col">2 · Colorization</button>
             <button type="button" role="tab" class="tab-btn" id="tab-cap" aria-controls="panel-cap" aria-selected="false" tabindex="-1" data-tab="cap">3 · Captioning</button>
             <button type="button" role="tab" class="tab-btn" id="tab-gc" aria-controls="panel-gc" aria-selected="false" tabindex="-1" data-tab="gc">4 · Grad-CAM</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-td" aria-controls="panel-td" aria-selected="false" tabindex="-1" data-tab="td">5 · Training dynamics</button>
           </div>
 
           <!-- ===== Classification ===== -->
@@ -248,6 +249,79 @@
               report's broader finding: both encoders look at the bird, but ResNet-50 spreads its attention
               while the scratch CNN concentrates on a local patch, and mistakes drift to coarse cues shared
               by the confused pair.</p>
+
+            <div class="blend-box">
+              <div class="blend-head">
+                <h3>Blend explorer</h3>
+                <label class="blend-slider">
+                  <span class="control-label" id="blendLabel">Heat map opacity</span>
+                  <input type="range" id="blendOpacity" min="0" max="100" step="1" value="55"
+                    aria-labelledby="blendLabel" aria-valuetext="55% heat map">
+                  <output id="blendOut" for="blendOpacity">55%</output>
+                </label>
+              </div>
+              <div class="blend-grid">
+                <figure class="blend-fig">
+                  <canvas id="blendScratch" width="572" height="582" role="img"
+                    aria-label="Scratch CNN Grad-CAM heat map blended over the input image"></canvas>
+                  <figcaption>Scratch CNN heat over the input</figcaption>
+                </figure>
+                <figure class="blend-fig">
+                  <canvas id="blendResnet" width="572" height="582" role="img"
+                    aria-label="ResNet-50 Grad-CAM heat map blended over the input image"></canvas>
+                  <figcaption>ResNet-50 heat over the input</figcaption>
+                </figure>
+              </div>
+              <p class="panel-note muted small">The canvases crop the input and heat panels out of the same
+                Grad-CAM figure above and composite them in your browser — the pixels are the project's own,
+                only the blend amount is yours.</p>
+            </div>
+          </div>
+
+          <!-- ===== Training dynamics ===== -->
+          <div class="tabpanel" role="tabpanel" id="panel-td" aria-labelledby="tab-td" tabindex="0" hidden>
+            <div class="panel-grid">
+              <div>
+                <div class="toolbar">
+                  <div class="control-row">
+                    <span class="control-label" id="tdStageLabel">Stage</span>
+                    <div class="seg td-stages" role="group" aria-labelledby="tdStageLabel" id="tdStages">
+                      <button type="button" class="seg-btn" data-stage="0" aria-pressed="true">1 · Handoff baseline</button>
+                      <button type="button" class="seg-btn" data-stage="1" aria-pressed="false">2 · Longer training</button>
+                      <button type="button" class="seg-btn" data-stage="2" aria-pressed="false">3 · SGD recipe</button>
+                      <button type="button" class="seg-btn" data-stage="3" aria-pressed="false">4 · + Regularisation</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="chart-box">
+                  <div class="chart-head">
+                    <h3 id="tdTitle">From-scratch CNN — the regularisation climb</h3>
+                    <span class="legend"><i class="lg lg-scratch"></i>scratch CNN <i class="lg lg-pre"></i>ResNet-50 ceiling</span>
+                    <span class="badge">Report numbers</span>
+                  </div>
+                  <div class="td-chart">
+                    <ul class="bar-list" id="tdBars" aria-live="polite"></ul>
+                  </div>
+                  <p class="bars-note muted small" id="tdNote"></p>
+                </div>
+              </div>
+
+              <aside class="side-panel" aria-label="Training dynamics summary">
+                <h3 id="tdSideTitle">Why the climb happened</h3>
+                <p class="side-note" id="tdSideDesc"></p>
+                <div class="stat-grid stat-grid-2" id="tdStats"></div>
+                <p class="side-note muted">Numbers are the report's recorded test results on the 5,794-image
+                  held-out split — the same figures as the Classification tab. Nothing on this tab is
+                  simulated.</p>
+                <div class="recipe-chips" aria-label="Regularisation recipe components">
+                  <span class="recipe-chip">random erasing</span>
+                  <span class="recipe-chip">label smoothing</span>
+                  <span class="recipe-chip">mixup</span>
+                  <span class="recipe-chip">dropout</span>
+                  <span class="recipe-chip">warmup schedule</span>
+                </div>
+              </aside>
+            </div>
           </div>
         </div>
 

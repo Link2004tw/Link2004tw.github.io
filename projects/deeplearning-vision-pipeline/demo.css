@@ -180,3 +180,40 @@ code { font: .9em/1 var(--mono); background: rgba(255, 255, 255, .07); padding: 
   .stat .v { font-size: 13.5px; }
   .wipe-tag { font-size: 9px; padding: 2px 6px; }
 }
+
+/* ---- v2: blend explorer + training dynamics ------------------------- */
+
+.blend-box { margin-top: 18px; border-top: 1px solid rgba(255,255,255,.08); padding-top: 14px; }
+.blend-head { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; justify-content: space-between; }
+.blend-head h3 { font-size: 13px; margin: 0; }
+.blend-slider { display: inline-flex; align-items: center; gap: 10px; }
+.blend-slider input[type="range"] { width: 160px; accent-color: #7C5CFF; }
+.blend-slider output { font: 700 12px var(--mono); color: #A78BFA; min-width: 38px; }
+.blend-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 12px; }
+.blend-fig { margin: 0; }
+.blend-fig canvas { width: 100%; height: auto; display: block; border-radius: 10px;
+  border: 1px solid rgba(255,255,255,.1); background: #0c1017; }
+.blend-fig figcaption { font: 11px var(--mono); color: var(--muted); margin-top: 6px; text-align: center; }
+
+.td-chart { position: relative; }
+.td-chart .bar-track .ceiling { position: absolute; top: -6px; bottom: -6px; width: 0;
+  border-left: 2px dashed rgba(248, 113, 113, .65); }
+.td-chart .ceiling-flag { position: absolute; top: -22px; transform: translateX(-50%);
+  font: 10px var(--mono); color: #FCA5A5; white-space: nowrap; }
+.td-stats-gap { margin-top: 14px; }
+.recipe-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.recipe-chip { font: 10.5px var(--mono); color: #D6CCFF; background: rgba(124,92,255,.14);
+  border: 1px solid rgba(124,92,255,.3); padding: 3px 8px; border-radius: 999px; }
+
+@media (max-width: 700px) {
+  .blend-head { flex-direction: column; align-items: flex-start; }
+  .blend-slider input[type="range"] { width: 130px; }
+}
+
+/* v2 stage-chart fills */
+.bar-track .td-fill { transition: width .45s cubic-bezier(.4,0,.2,1); background: linear-gradient(90deg, #7C5CFF, #A78BFA); }
+.bar-track .td-gap-fill { background: linear-gradient(90deg, #F59E0B, #FBBF24); }
+.bar-track { position: relative; }
+@media (prefers-reduced-motion: reduce) {
+  .bar-track .td-fill { transition: none; }
+}
