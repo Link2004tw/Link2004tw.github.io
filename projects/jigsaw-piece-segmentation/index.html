@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jigsaw Piece Segmentation — classical CV live demo</title>
+  <meta name="description" content="Test grid lines against Canny edges in the browser: a live re-implementation of a classical computer-vision jigsaw segmentation pipeline, with figures from the project's own notebooks.">
+  <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="stylesheet" href="../../assets/base.css">
+  <link rel="stylesheet" href="demo.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../../">
+        <img src="../../assets/favicon.svg" alt="" width="32" height="32">
+        <span>Fady Sidhom <small>· project demos</small></span>
+      </a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="../../">All demos</a>
+        <a href="https://github.com/Link2004tw/jigsaw-piece-segmentation">Repository</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow">Computer Vision · Classical CV · Python</p>
+        <h1>Jigsaw Piece Segmentation — Classical CV, No ML</h1>
+        <p class="lede">Scattered jigsaw pieces in 2×2, 4×4 and 8×8 layouts, cut out with geometry alone:
+          grid-size detection by majority vote, piece sizing from the FFT spectrum, and candidate
+          grid lines validated by edge density. No neural network anywhere.</p>
+        <ul class="chips" aria-label="Stack">
+          <li class="chip">Python</li><li class="chip">OpenCV</li><li class="chip">NumPy</li><li class="chip">Matplotlib</li>
+        </ul>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/Link2004tw/jigsaw-piece-segmentation">View source <span aria-hidden="true">↗</span></a>
+          <a class="btn" href="https://fadysidhom.vercel.app/projects/jigsaw-piece-segmentation">Full write-up <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Live pipeline ============ -->
+    <section aria-labelledby="demo-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Live demo</p>
+          <h2 id="demo-heading">Validate grid lines until they prove themselves</h2>
+          <p class="muted">The documented pipeline re-implemented in JavaScript: grayscale → invert-pad the
+            border → Canny edges → AND with a candidate grid at the finest 8×8 spacing → morphological
+            closing → keep each candidate line only when at least half its pixels carry edges → crop each
+            piece. The sample tiles are <strong>generated in your browser</strong> (the project's Gravity
+            Falls dataset is not redistributed), so you can drive the algorithm without the copyrighted frames.</p>
+        </div>
+
+        <div class="demo-card card">
+          <div class="toolbar">
+            <div class="control-row">
+              <span class="control-label">Sample</span>
+              <div class="seg" role="group" aria-label="Generated sample puzzle size" id="sampleButtons">
+                <button type="button" class="seg-btn" data-grid="2" aria-pressed="false">2×2</button>
+                <button type="button" class="seg-btn" data-grid="4" aria-pressed="true">4×4</button>
+                <button type="button" class="seg-btn" data-grid="8" aria-pressed="false">8×8</button>
+              </div>
+            </div>
+            <div class="control-row">
+              <label class="control-label" for="threshold">Density ≥</label>
+              <input type="range" id="threshold" min="20" max="90" step="1" value="50">
+              <output for="threshold" id="thresholdOut" class="slider-val">50%</output>
+            </div>
+          </div>
+
+          <div class="pipeline-grid">
+            <div class="stage-panel">
+              <div class="seg stage-tabs" role="group" aria-label="Pipeline stage" id="stageTabs">
+                <button type="button" class="seg-btn" data-stage="input" aria-pressed="true">1 · Input</button>
+                <button type="button" class="seg-btn" data-stage="edges" aria-pressed="false">2 · Canny</button>
+                <button type="button" class="seg-btn" data-stage="masked" aria-pressed="false">3 · Grid ∩ edges</button>
+                <button type="button" class="seg-btn" data-stage="density" aria-pressed="false">4 · Density test</button>
+              </div>
+              <div class="main-canvas-wrap">
+                <canvas id="mainCanvas" width="448" height="448" aria-label="Pipeline stage output"></canvas>
+              </div>
+              <p class="stage-caption" id="stageCaption"></p>
+            </div>
+
+            <aside class="density-panel" aria-label="Candidate line densities">
+              <h3>Candidate lines</h3>
+              <p class="muted small">Edges on each candidate line, after morphological closing. Frame is always kept.</p>
+              <div class="density-cols">
+                <div>
+                  <div class="density-col-title">Vertical (x)</div>
+                  <ul class="density-list" id="densityX"></ul>
+                </div>
+                <div>
+                  <div class="density-col-title">Horizontal (y)</div>
+                  <ul class="density-list" id="densityY"></ul>
+                </div>
+              </div>
+              <ul class="chips" id="resultChips" aria-live="polite"></ul>
+            </aside>
+          </div>
+
+          <div class="crops">
+            <div class="crops-head">
+              <h3>Pieces cut along the surviving lines</h3>
+              <span class="muted small">click a piece to inspect its color crop and edge map</span>
+            </div>
+            <div class="crop-layout">
+              <div class="crop-grid" id="cropGrid" role="group" aria-label="Extracted pieces"></div>
+              <div class="crop-focus card">
+                <h3 id="focusTitle">Piece 0</h3>
+                <div class="crop-pair">
+                  <figure>
+                    <canvas id="focusColor" width="112" height="112" aria-label="Selected piece color crop"></canvas>
+                    <figcaption>piece_0_orig.png</figcaption>
+                  </figure>
+                  <figure>
+                    <canvas id="focusEdge" width="112" height="112" aria-label="Selected piece edge map"></canvas>
+                    <figcaption>piece_0_edge.png</figcaption>
+                  </figure>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <p class="disclaimer muted small">Browser re-implementation of the documented pipeline for
+          demonstration — the original OpenCV implementation lives in the
+          <a href="https://github.com/Link2004tw/jigsaw-piece-segmentation">repository</a>. The generated
+          sample uses square tile boundaries; the original images have interlocking tabs, and OpenCV's
+          exact Canny numerics can differ slightly from this JS version.</p>
+      </div>
+    </section>
+
+    <!-- ============ How it works ============ -->
+    <section aria-labelledby="how-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">How it works</p>
+          <h2 id="how-heading">Geometry, not appearance</h2>
+          <p class="muted">The hard part is telling piece boundaries apart from picture content: a cartoon
+            eye or a tree branch produces edges just as strong as the border between two pieces.</p>
+        </div>
+        <div class="feature-grid">
+          <article class="card">
+            <h3>Preprocessing chosen for the medium</h3>
+            <p>Cartoon images have flat colour regions and hard outlines, so noise reduction is edge-preserving
+              (bilateral filter) and contrast comes from CLAHE — the rationale is documented in the repo's
+              <code>DOCS/noise-reduction.md</code>.</p>
+          </article>
+          <article class="card">
+            <h3>Grid size without assumptions</h3>
+            <p>Three detectors run independently — Hough-line grid detection, contour counting, connected
+              components — and a majority vote picks 2, 4 or 8. A second, simpler method scores each
+              candidate grid by edge density along its lines.</p>
+          </article>
+          <article class="card">
+            <h3>Validate, don't trust, grid lines</h3>
+            <p>Canny edges are ANDed with a candidate grid mask drawn at the smallest possible piece size
+              (8×8). Each candidate line is kept only if at least half its pixels carry edges: a real piece
+              boundary lights up almost end to end, while a picture edge crossing the line does not.</p>
+          </article>
+          <article class="card">
+            <h3>Piece size from the frequency spectrum</h3>
+            <p>As an alternative to grid assumptions, periodic tile spacing shows up as peaks in the
+              row/column sums of the FFT magnitude spectrum — the piece size falls out directly.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Figures from notebooks ============ -->
+    <section aria-labelledby="figures-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">From the project's notebooks</p>
+          <h2 id="figures-heading">Pipeline outputs</h2>
+          <p class="muted">These figures were extracted from the project's own notebooks — they are outputs
+            of the pipeline itself, on the project's 224×224 cartoon images.</p>
+        </div>
+
+        <div class="figure-grid">
+          <figure class="card figure-card">
+            <img src="figures/canny_edges.png" alt="Canny edge map of a 4×4 jigsaw image: strong picture outline edges everywhere" loading="lazy" width="481" height="504">
+            <figcaption><strong>Step 2 — Canny edges.</strong> Strong edges from the cartoon picture content
+              are everywhere; piece boundaries are buried among them.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/grid_mask_edges.png" alt="Grid mask ANDed with edges: only straight candidate grid lines remain" loading="lazy" width="481" height="504">
+            <figcaption><strong>Step 5 — Grid mask ∩ edges.</strong> Edges that survive being ANDed with the
+              candidate grid mask: picture content is gone, piece boundaries remain.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/fft_frequency_profiles.png" alt="Two line charts of vertical and horizontal frequency sums with sharp peaks near bin 112" loading="lazy" width="981" height="374">
+            <figcaption><strong>FFT frequency profiles.</strong> Vertical and horizontal frequency-sum profiles;
+              the peak spacing maps to the piece size.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/extracted_piece.png" alt="An extracted piece shown as the original color crop on the left and its edge-map crop on the right" loading="lazy" width="794" height="394">
+            <figcaption><strong>Extracted piece.</strong> Each piece comes out as a colour crop plus its
+              matching edge map — the artifact the matching stage needs.</figcaption>
+          </figure>
+        </div>
+
+        <div class="takeaway card">
+          <h3>Scope and results</h3>
+          <p>The pipeline segments all three grid sizes from the same 224×224 input format: candidate
+            lines at 8×8 spacing, density validation, piece crops written as
+            <code>piece_N_orig.png</code> + <code>piece_N_edge.png</code> pairs. This was Milestone 1 of a
+            five-person university project; the segmentation implementation was Fady's end to end, and
+            the matching/assembly stage was separate work. No accuracy percentages are claimed — validation
+            was the milestone's criterion-based checklist (exactly 4/16/64 contours, no merging, no
+            fragmentation), not a scored benchmark.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Sources ============ -->
+    <section aria-labelledby="sources-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Source</p>
+          <h2 id="sources-heading">Code, docs and setup</h2>
+        </div>
+        <div class="sources card">
+          <p class="muted">The dataset (110 images per grid size plus solved references) is not
+            redistributed — copyright. The repo has the code, both exploration notebooks, and the
+            milestone task split; place your own images under <code>data/raw/...</code> to run it.</p>
+          <ul class="source-list">
+            <li><a href="https://github.com/Link2004tw/jigsaw-piece-segmentation">Repository root</a> — code, notebooks, docs</li>
+            <li><a href="https://github.com/Link2004tw/jigsaw-piece-segmentation/blob/main/src/segmentation_grid.py">src/segmentation_grid.py</a> — validated-grid segmentation</li>
+            <li><a href="https://github.com/Link2004tw/jigsaw-piece-segmentation/blob/main/src/segmentation_uniform.py">src/segmentation_uniform.py</a> — FFT sizing + uniform grids</li>
+            <li><a href="https://github.com/Link2004tw/jigsaw-piece-segmentation/blob/main/DOCS/milestone1-tasks.md">DOCS/milestone1-tasks.md</a> — team task split and validation criteria</li>
+            <li><a href="https://github.com/Link2004tw/jigsaw-piece-segmentation/blob/main/DOCS/noise-reduction.md">DOCS/noise-reduction.md</a> — preprocessing rationale</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>© Fady Sidhom · <a href="https://fadysidhom.vercel.app">fadysidhom.vercel.app</a></span>
+      <span><a href="https://github.com/Link2004tw/jigsaw-piece-segmentation">Repository</a> · <a href="../../">All demos</a></span>
+    </div>
+  </footer>
+
+  <script src="demo.js" defer></script>
+</body>
+</html>
