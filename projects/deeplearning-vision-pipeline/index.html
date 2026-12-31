@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>From Pixels to Language — CUB-200-2011 classification, colorization &amp; captioning</title>
+  <meta name="description" content="Explore the real results of a three-task deep-learning project on CUB-200-2011: classification metric charts, a colorization wipe using the model's test outputs, caption samples and Grad-CAM comparisons.">
+  <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="stylesheet" href="../../assets/base.css">
+  <link rel="stylesheet" href="demo.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../../">
+        <img src="../../assets/favicon.svg" alt="" width="32" height="32">
+        <span>Fady Sidhom <small>· project demos</small></span>
+      </a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="../../">All demos</a>
+        <a href="https://github.com/Link2004tw/deeplearning_project">Repository</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow">Deep Learning · Computer Vision · PyTorch</p>
+        <h1>From Pixels to <span class="grad-text">Language</span></h1>
+        <p class="lede">CUB-200-2011 classification, colorization and captioning — a from-scratch CNN
+          measured against a fine-tuned ResNet-50, then a U-Net and an attention-LSTM built on the winning
+          encoder. Headline scores are from the held-out 5,794-image test split (validation numbers are
+          labelled); every image is a real output of the project.</p>
+        <ul class="chips" aria-label="Stack">
+          <li class="chip">Python</li><li class="chip">PyTorch</li><li class="chip">ResNet-50</li>
+          <li class="chip">U-Net</li><li class="chip">LSTM</li><li class="chip">Optuna</li><li class="chip">MLflow</li>
+        </ul>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/Link2004tw/deeplearning_project">View source <span aria-hidden="true">↗</span></a>
+          <a class="btn" href="https://fadysidhom.vercel.app/projects/deeplearning-vision-pipeline">Full write-up <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Explorers ============ -->
+    <section aria-labelledby="explore-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Explore the results</p>
+          <h2 id="explore-heading">Three tasks, one shared encoder</h2>
+          <p class="muted">Pick a task below. Nothing here is re-simulated in the browser — the charts
+            plot the project's recorded scores, and the images are the model outputs cropped from the
+            project's own figures.</p>
+        </div>
+
+        <div class="demo-card card">
+          <div class="tabbar" role="tablist" aria-label="Project tasks">
+            <button type="button" role="tab" class="tab-btn" id="tab-cls" aria-controls="panel-cls" aria-selected="true" tabindex="0" data-tab="cls">1 · Classification</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-col" aria-controls="panel-col" aria-selected="false" tabindex="-1" data-tab="col">2 · Colorization</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-cap" aria-controls="panel-cap" aria-selected="false" tabindex="-1" data-tab="cap">3 · Captioning</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-gc" aria-controls="panel-gc" aria-selected="false" tabindex="-1" data-tab="gc">4 · Grad-CAM</button>
+          </div>
+
+          <!-- ===== Classification ===== -->
+          <div class="tabpanel" role="tabpanel" id="panel-cls" aria-labelledby="tab-cls" tabindex="0">
+            <div class="panel-grid">
+              <div>
+                <div class="toolbar">
+                  <div class="control-row">
+                    <span class="control-label" id="clsMetricLabel">Metric</span>
+                    <div class="seg" role="group" aria-labelledby="clsMetricLabel" id="clsMetrics">
+                      <button type="button" class="seg-btn" data-metric="top1" aria-pressed="true">Top-1</button>
+                      <button type="button" class="seg-btn" data-metric="top5" aria-pressed="false">Top-5</button>
+                      <button type="button" class="seg-btn" data-metric="f1" aria-pressed="false">Macro-F1</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="chart-box">
+                  <div class="chart-head">
+                    <h3 id="clsChartTitle">Test accuracy — top-1 (%)</h3>
+                    <span class="legend"><i class="lg lg-scratch"></i>from scratch <i class="lg lg-pre"></i>pretrained</span>
+                    <span class="badge">Report numbers</span>
+                  </div>
+                  <ul class="bar-list" id="clsBars" aria-live="polite"></ul>
+                  <p class="bars-note muted small" id="clsNote"></p>
+                </div>
+              </div>
+
+              <aside class="side-panel" aria-label="Classification summary">
+                <h3>Winner: regularised ResNet-50</h3>
+                <div class="stat-grid stat-grid-2">
+                  <div class="stat"><span class="k">Test top-1</span><span class="v">83.81%</span></div>
+                  <div class="stat"><span class="k">Test top-5</span><span class="v">95.74%</span></div>
+                  <div class="stat"><span class="k">Test macro-F1</span><span class="v">83.69%</span></div>
+                  <div class="stat"><span class="k">Over best scratch</span><span class="v">+32.57 pp</span></div>
+                </div>
+                <p class="side-note">Validation accuracy (selection metric): <strong>83.00%</strong> for the
+                  regularised ResNet-50 vs <strong>50.83%</strong> for the best scratch CNN. The
+                  regularisation recipe lifted the scratch CNN from 7.67% to 51.24% test top-1 and cut its
+                  train/val gap from 26.8 to 6.9 points.</p>
+                <p class="side-note muted">The 7.06% row is the 20-epoch handoff baseline; its macro-F1 is
+                  the only scratch macro-F1 the report lists.</p>
+              </aside>
+            </div>
+          </div>
+
+          <!-- ===== Colorization ===== -->
+          <div class="tabpanel" role="tabpanel" id="panel-col" aria-labelledby="tab-col" tabindex="0" hidden>
+            <div class="panel-grid">
+              <div>
+                <div class="toolbar">
+                  <div class="control-row">
+                    <span class="control-label" id="colSampleLabel">Sample</span>
+                    <div class="seg" role="group" aria-labelledby="colSampleLabel" id="colSamples">
+                      <button type="button" class="seg-btn" data-sample="1" aria-pressed="true">1</button>
+                      <button type="button" class="seg-btn" data-sample="2" aria-pressed="false">2</button>
+                      <button type="button" class="seg-btn" data-sample="3" aria-pressed="false">3</button>
+                      <button type="button" class="seg-btn" data-sample="4" aria-pressed="false">4</button>
+                      <button type="button" class="seg-btn" data-sample="5" aria-pressed="false">5</button>
+                      <button type="button" class="seg-btn" data-sample="6" aria-pressed="false">6</button>
+                      <button type="button" class="seg-btn" data-sample="7" aria-pressed="false">7</button>
+                      <button type="button" class="seg-btn" data-sample="8" aria-pressed="false">8</button>
+                    </div>
+                  </div>
+                  <div class="control-row">
+                    <span class="control-label" id="colTargetLabel">Right side</span>
+                    <div class="seg" role="group" aria-labelledby="colTargetLabel" id="colTargets">
+                      <button type="button" class="seg-btn" data-target="pred" aria-pressed="true">Model prediction</button>
+                      <button type="button" class="seg-btn" data-target="gt" aria-pressed="false">Ground truth</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="wipe" id="wipe" style="--wipe: 50%;">
+                  <img class="wipe-base" id="wipeInput" src="assets/colorize/s1_input.webp" alt="Grayscale input image" width="291" height="290">
+                  <img class="wipe-top" id="wipeTarget" src="assets/colorize/s1_pred.webp" alt="Model color prediction" width="291" height="290">
+                  <span class="wipe-tag wipe-tag-left">Grayscale input</span>
+                  <span class="wipe-tag wipe-tag-right" id="wipeTargetTag">Prediction</span>
+                  <span class="wipe-line" aria-hidden="true"><i></i></span>
+                </div>
+
+                <div class="control-row wipe-controls">
+                  <label class="control-label" for="wipeSlider">Wipe</label>
+                  <input type="range" id="wipeSlider" min="0" max="100" step="1" value="50">
+                  <output for="wipeSlider" id="wipeOut" class="slider-val">50%</output>
+                  <span class="muted small">drag the image or the slider</span>
+                </div>
+              </div>
+
+              <aside class="side-panel" aria-label="Colorization metrics">
+                <h3>colorize_resnet50_random_t4</h3>
+                <div class="stat-grid stat-grid-2">
+                  <div class="stat"><span class="k">PSNR</span><span class="v">23.16 dB</span></div>
+                  <div class="stat"><span class="k">SSIM</span><span class="v">0.9184</span></div>
+                  <div class="stat"><span class="k">L1 (ab)</span><span class="v">0.0901</span></div>
+                  <div class="stat"><span class="k">Over grayscale floor</span><span class="v">+1.93 dB</span></div>
+                </div>
+                <p class="side-note">The grayscale floor — predicting zero colour (<code>ab = 0</code>) — scores
+                  <strong>21.23 dB</strong> / 0.918 SSIM. The U-Net's gain is real but modest, which is why the
+                  project reports the margin honestly.</p>
+                <p class="side-note muted">Samples 1–8 are crops from the project's test-grid figure
+                  <code>colorize_resnet50_random_t4_test_grid.png</code>; per-sample scores are not reported,
+                  so no per-image metric is shown.</p>
+              </aside>
+            </div>
+            <p class="panel-note muted small"><strong>Noise caveat from the report:</strong> the gap between
+              the tuned winner and the simplest colorization model was inside single-run fluctuation — the
+              winner-to-simplest gap is smaller than run-to-run noise. The selection followed validation
+              PSNR; read the ranking as a tie within noise, not a decisive win.</p>
+          </div>
+
+          <!-- ===== Captioning ===== -->
+          <div class="tabpanel" role="tabpanel" id="panel-cap" aria-labelledby="tab-cap" tabindex="0" hidden>
+            <div class="panel-grid">
+              <div>
+                <div class="toolbar">
+                  <div class="control-row">
+                    <span class="control-label" id="capSampleLabel">Sample</span>
+                    <div class="seg" role="group" aria-labelledby="capSampleLabel" id="capSamples">
+                      <button type="button" class="seg-btn" data-sample="1" aria-pressed="true">#1</button>
+                      <button type="button" class="seg-btn" data-sample="2" aria-pressed="false">#2</button>
+                      <button type="button" class="seg-btn" data-sample="3" aria-pressed="false">#3</button>
+                      <button type="button" class="seg-btn" data-sample="4" aria-pressed="false">#4</button>
+                    </div>
+                  </div>
+                </div>
+                <figure class="caption-figure">
+                  <img id="captionImg" src="assets/captions/sample1.png" alt="Test sample 1: input image, reference captions and generated captions" width="490" height="740">
+                  <figcaption class="muted small">Test sample <span id="captionNum">1</span> — the image, reference
+                    captions and generated captions are kept as the project's figure tile rather than
+                    retyped, so no caption text is paraphrased or invented.</figcaption>
+                </figure>
+              </div>
+
+              <aside class="side-panel" aria-label="Captioning metrics">
+                <h3>caption_attention_grid_t2</h3>
+                <div class="stat-grid stat-grid-2">
+                  <div class="stat"><span class="k">BLEU-4</span><span class="v">0.6575</span></div>
+                  <div class="stat"><span class="k">ROUGE-L</span><span class="v">0.7416</span></div>
+                  <div class="stat"><span class="k">BLEU-4 vs baseline</span><span class="v">+0.0819</span></div>
+                  <div class="stat"><span class="k">ROUGE-L vs baseline</span><span class="v">+0.0388</span></div>
+                </div>
+                <ul class="chips" aria-label="Model details">
+                  <li class="chip">beam search = 5</li>
+                  <li class="chip">frozen ResNet-50 encoder</li>
+                  <li class="chip">spatial-attention LSTM</li>
+                </ul>
+                <p class="side-note">The trivial baseline (most frequent training caption) scores
+                  <strong>0.5756 BLEU-4</strong> / <strong>0.7028 ROUGE-L</strong> — the source of the
+                  +0.0819 / +0.0388 improvements. Round 1's <code>caption_resnet50_grid_t1</code> reached
+                  0.654 BLEU-4 / 0.742 ROUGE-L.</p>
+                <p class="side-note muted">Samples 1–4 are the four test tiles from
+                  <code>caption_attention_test_samples.png</code>; metrics are the held-out test-split scores
+                  for the selected model.</p>
+              </aside>
+            </div>
+          </div>
+
+          <!-- ===== Grad-CAM ===== -->
+          <div class="tabpanel" role="tabpanel" id="panel-gc" aria-labelledby="tab-gc" tabindex="0" hidden>
+            <div class="toolbar">
+              <div class="control-row">
+                <span class="control-label" id="gcCaseLabel">Case</span>
+                <div class="seg" role="group" aria-labelledby="gcCaseLabel" id="gcCases">
+                  <button type="button" class="seg-btn" data-case="1" aria-pressed="true">1 · Mangrove Cuckoo</button>
+                  <button type="button" class="seg-btn" data-case="2" aria-pressed="false">2 · Black footed Albatross</button>
+                  <button type="button" class="seg-btn" data-case="3" aria-pressed="false">3 · Shiny Cowbird</button>
+                  <button type="button" class="seg-btn" data-case="4" aria-pressed="false">4 · Blue headed Vireo</button>
+                </div>
+              </div>
+            </div>
+            <figure class="gradcam-figure">
+              <img id="gradcamImg" src="assets/gradcam/case1.webp" alt="Grad-CAM comparison for Mangrove Cuckoo: input image, scratch CNN heat map and ResNet-50 heat map" width="1716" height="582">
+              <figcaption>
+                <strong id="gcTitle">Mangrove Cuckoo</strong>
+                <span id="gcDesc">Scratch CNN predicts Yellow-billed Cuckoo (0.31); ResNet-50 gets Mangrove
+                  Cuckoo right (0.41). The ResNet-50 activation covers head and body, while the scratch
+                  encoder's sits on the breast only.</span>
+              </figcaption>
+            </figure>
+            <p class="panel-note muted small">Real Grad-CAM outputs on validation images — rows cropped from
+              <code>docs/figures/gradcam_comparison.png</code>. Each row shows the input, the scratch CNN's
+              heat map and the regularised ResNet-50's heat map with predicted species and confidence. The
+              report's broader finding: both encoders look at the bird, but ResNet-50 spreads its attention
+              while the scratch CNN concentrates on a local patch, and mistakes drift to coarse cues shared
+              by the confused pair.</p>
+          </div>
+        </div>
+
+        <p class="disclaimer muted small">This page is a results explorer, not a browser re-run: running the
+          PyTorch models would need a server or a multi-hundred-megabyte download, so the page shows the
+          project's recorded test scores and real output figures instead. The training, tuning and
+          evaluation code lives in the <a href="https://github.com/Link2004tw/deeplearning_project">repository</a>.</p>
+      </div>
+    </section>
+
+    <!-- ============ How it works ============ -->
+    <section aria-labelledby="how-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">How it works</p>
+          <h2 id="how-heading">One encoder, two generation heads, a strict protocol</h2>
+          <p class="muted">The three tasks share the same Phase 1 visual encoders: a CNN trained from
+            scratch and an ImageNet-pretrained ResNet-50 fine-tuned on 200 bird species. The winner
+            becomes the frozen encoder for colorization and captioning.</p>
+        </div>
+        <div class="feature-grid">
+          <article class="card">
+            <h3>Classification — measure the transfer gap</h3>
+            <p>A residual CNN from scratch against ResNet-18 and ResNet-50 variants. Geometric-only
+              augmentation (random resized crop, horizontal flip, ±15° rotation) — no colour jitter or
+              erasing, because the generation tasks must not see colour hints. The regularised ResNet-50
+              (AdamW, label smoothing, mixup, random erasing) is the encoder reused downstream.</p>
+          </article>
+          <article class="card">
+            <h3>Colorization — U-Net on CIE Lab</h3>
+            <p>The encoder's feature ladder feeds a U-Net decoder with four upsampling blocks and skip
+              connections, predicting the <code>ab</code> chromatic channels from the <code>L</code>
+              lightness channel. ResNet-50 is partially unfrozen (layer 4 + decoder training); the loss is
+              a class-rebalancing weighted L1 on <code>ab</code>.</p>
+          </article>
+          <article class="card">
+            <h3>Captioning — spatial-attention LSTM</h3>
+            <p>The frozen ResNet-50's 7×7×2048 feature map is projected to 512-d. At each decoding step a
+              soft attention context is a weighted sum over the 49 spatial positions, concatenated with the
+              LSTM hidden state and projected to logits; inference uses beam search with width 5.</p>
+          </article>
+          <article class="card">
+            <h3>Protocol before claims</h3>
+            <p>Grid, random and Optuna searches with MLflow tracking, validation-only model selection, the
+              test split touched once per selection round, and a scripted selection step so the results
+              table and the evaluated checkpoint cannot disagree. A post-test improvement round is
+              disclosed in the report (ADR-0027) rather than hidden.</p>
+          </article>
+        </div>
+
+        <div class="takeaway card">
+          <h3>Team and scope</h3>
+          <p>Team 23 course project on CUB-200-2011. The report credits <strong>Farida Waleed El
+            Shabrawy</strong>, <strong>Lara Sherif</strong> and <strong>Fady Joseph</strong> as authors;
+            the engineering, experimentation machinery, test suite and results were Fady's end to end.
+            The dataset (11,788 images, 200 species, 10 captions per image) is not redistributed — the
+            repo holds the code, configs and report.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Sources ============ -->
+    <section aria-labelledby="sources-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Source</p>
+          <h2 id="sources-heading">Code, report and reproduction</h2>
+        </div>
+        <div class="sources card">
+          <p class="muted">The whole experiment matrix is one scripted, resumable pipeline — environment,
+            training, tuning and evaluation commands are in the repo README. The three figures used on this
+            page are copied from the project's <code>docs/figures/</code>.</p>
+          <ul class="source-list">
+            <li><a href="https://github.com/Link2004tw/deeplearning_project">Repository root</a> — code, notebooks, configs, docs</li>
+            <li><a href="https://github.com/Link2004tw/deeplearning_project/blob/main/docs/report.pdf">docs/report.pdf</a> — full technical report (EDA, per-task design, tuning grids, failure analysis)</li>
+            <li><a href="https://github.com/Link2004tw/deeplearning_project/blob/main/configs/cls_resnet50_reg.yaml">configs/cls_resnet50_reg.yaml</a> — winning classifier / shared encoder</li>
+            <li><a href="https://github.com/Link2004tw/deeplearning_project/blob/main/configs/colorization_resnet50.yaml">configs/colorization_resnet50.yaml</a> — U-Net colorization setup</li>
+            <li><a href="https://github.com/Link2004tw/deeplearning_project/blob/main/configs/captioning_attention.yaml">configs/captioning_attention.yaml</a> — spatial-attention captioning setup</li>
+            <li><a href="https://github.com/Link2004tw/deeplearning_project/tree/main/docs/figures">docs/figures/</a> — source figures (including the three shown here)</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>© Fady Sidhom · <a href="https://fadysidhom.vercel.app">fadysidhom.vercel.app</a></span>
+      <span><a href="https://github.com/Link2004tw/deeplearning_project">Repository</a> · <a href="../../">All demos</a></span>
+    </div>
+  </footer>
+
+  <script src="demo.js" defer></script>
+</body>
+</html>
