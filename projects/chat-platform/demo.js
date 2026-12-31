@@ -543,6 +543,234 @@
     $('msgInput').focus();
   });
 
+  /* ================================ v2 · 4 · Message journey (animation) */
+  const JR_STEPS = [
+    'The message is composed — it will ride the wire and land in the store; the code-word mapping itself lives in the E2EE dictionary from tab 2.',
+    'The JWT travels in the Sec-WebSocket-Protocol header — the documented choice: query strings leak into access logs, proxies and browser history.',
+    'The frame rides the live-message channel together with edits, deletes, typing and presence.',
+    'The server-side store keeps ciphertext only: content, iv, authTag, encryptionVersion — in the chat_messages database.',
+    'Every connected member of the chat receives the frame on /ws/chat.',
+    'The list channel pushes new-message and unread-update, so unread badges move even for closed chats.'
+  ];
+  let jrIndex = -1;
+  let jrTimer = null;
+  const jrFlow = $('jrFlow');
+  const jrSteps = Array.from(jrFlow.querySelectorAll('.jr-step'));
+
+  function jrRenderHandshake() {
+    const wrong = $('jrWrongWay').checked;
+    const tok = '<span class="tok"><JWT></span>';
+    $('jrHandshake').innerHTML = wrong
+      ? 'GET wss://host/ws/chat?token=' + tok
+      : 'GET wss://host/ws/chat\nSec-WebSocket-Protocol: chat, ' + tok;
+    const warn = $('jrWarn');
+    warn.hidden = !wrong;
+    warn.innerHTML = wrong
+      ? 'This is the wrong way, shown for contrast: the token would sit in access logs, proxies and browser history. The platform deliberately sends it as a subprotocol entry instead.'
+      : '';
+  }
+
+  function jrSetStep(i) {
+    jrIndex = i;
+    jrSteps.forEach((el, idx) => {
+      el.classList.toggle('active', idx === i);
+      el.classList.toggle('done', idx < i);
+    });
+    $('jrNote').textContent = JR_STEPS[i] || '';
+  }
+
+  function jrRun() {
+    clearInterval(jrTimer);
+    let i = 0;
+    jrSetStep(0);
+    $('jrSend').disabled = true;
+    const stepMs = (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? 260 : 850;
+    jrTimer = setInterval(() => {
+      i += 1;
+      if (i >= JR_STEPS.length) {
+        clearInterval(jrTimer);
+        jrTimer = null;
+        jrSteps.forEach((el, idx) => { el.classList.remove('active'); el.classList.add('done'); });
+        $('jrNote').textContent = 'Delivered end to end — the store never saw plaintext, and the token never sat in a URL.';
+        $('jrSend').disabled = false;
+        return;
+      }
+      jrSetStep(i);
+    }, stepMs);
+  }
+
+  function jrRenderPreview() {
+    $('jrPreview').textContent = '"' + ($('jrMsg').value || '(empty message)') + '"';
+    const enc = (window.crypto && window.crypto.getRandomValues)
+      ? toB64(randomBytes(24)) : '…';
+    $('jrDoc').innerHTML =
+      '{\n' +
+      '  "content": "' + enc.slice(0, 24) + '…",  // encrypted at rest\n' +
+      '  "iv": "' + enc.slice(0, 12) + '…",\n' +
+      '  "authTag": "' + enc.slice(0, 16) + '…",\n' +
+      '  "encryptionVersion": 1\n' +
+      '}   → stored in chat_messages';
+  }
+
+  $('jrSend').addEventListener('click', jrRun);
+  $('jrMsg').addEventListener('input', jrRenderPreview);
+  $('jrWrongWay').addEventListener('change', jrRenderHandshake);
+  jrSteps.forEach((el) => el.addEventListener('click', () => {
+    if (jrTimer !== null) return;
+    jrSetStep(Number(el.dataset.step));
+  }));
+  jrRenderHandshake();
+  jrRenderPreview();
+  jrSetStep(0);
+
+  /* ============================== v2 · 5 · Live E2EE exchange (WebCrypto) */
+  const exKeyCache = { pass: null, key: null, seq: 0 };
+  let exLastBlob = null;
+  let exDeliverTimer = null;
+
+  function exBubble(host, cls, text, meta) {
+    const div = document.createElement('div');
+    div.className = 'ex-bubble ' + cls;
+    div.textContent = text;
+    if (meta) {
+      const m = document.createElement('span');
+      m.className = 'meta';
+      m.textContent = meta;
+      div.append(m);
+    }
+    host.append(div);
+    while (host.children.length > 4) host.firstElementChild.remove();
+  }
+
+  async function exEnsureKey(pass, seq) {
+    if (!subtle) throw new Error('WebCrypto unavailable');
+    const base = await subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveBits']);
+    const bits = await subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode('chat-demo-salt'), iterations: 600000, hash: 'SHA-256' }, base, 256);
+    if (seq !== exKeyCache.seq) throw new Error('superseded');
+    const key = await subtle.importKey('raw', bits, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+    return key;
+  }
+
+  async function exSend() {
+    const text = $('exMsg').value.trim();
+    const pass = $('exPass').value;
+    if (!text) return;
+    if (!pass) { exBubble($('exLogA'), 'err', 'Enter the shared passphrase first (Maya\'s field).'); return; }
+    const outgoing = replaceOutgoing(text, validEntries());
+    exBubble($('exLogA'), 'sent', outgoing, 'code-word transform applied on send');
+    const seq = ++exKeyCache.seq;
+    let key;
+    if (exKeyCache.pass === pass && exKeyCache.key) {
+      key = exKeyCache.key;
+    } else {
+      exBubble($('exLogA'), 'sent', 'deriving key — PBKDF2 600,000 iterations…');
+      try {
+        key = await exEnsureKey(pass, seq);
+        exKeyCache.pass = pass;
+        exKeyCache.key = key;
+      } catch (err) { return; }
+    }
+    const iv = randomBytes(12);
+    const buf = await subtle.encrypt({ name: 'AES-GCM', iv, tagLength: 128 }, key, enc.encode(outgoing));
+    const all = new Uint8Array(buf);
+    exLastBlob = { ciphertext: toB64(all.slice(0, all.length - 16)), iv: toB64(iv), authTag: toB64(all.slice(all.length - 16)) };
+    exRenderWire();
+    clearTimeout(exDeliverTimer);
+    exDeliverTimer = setTimeout(exDeliver, 600);
+  }
+
+  function exRenderWire() {
+    if (!exLastBlob) { $('exWire').textContent = 'no messages yet'; return; }
+    $('exWire').textContent = JSON.stringify(exLastBlob, null, 2);
+  }
+
+  async function exDeliver() {
+    if (!exLastBlob) return;
+    const pass = $('exPass').value;
+    if (!pass) { exBubble($('exLogB'), 'err', 'Enter the passphrase to decrypt.'); return; }
+    const seq = exKeyCache.seq;
+    let key;
+    if (exKeyCache.pass === pass && exKeyCache.key) key = exKeyCache.key;
+    else {
+      try { key = await exEnsureKey(pass, seq); exKeyCache.pass = pass; exKeyCache.key = key; }
+      catch (err) { return; }
+    }
+    const ct = fromB64(exLastBlob.ciphertext);
+    const tag = fromB64(exLastBlob.authTag);
+    const data = new Uint8Array(ct.length + tag.length);
+    data.set(ct); data.set(tag, ct.length);
+    try {
+      const pt = await subtle.decrypt({ name: 'AES-GCM', iv: fromB64(exLastBlob.iv), tagLength: 128 }, key, data);
+      const codeText = dec.decode(pt);
+      const entries = validEntries();
+      const reveal = new Set(entries.map((e) => e.code));
+      const expanded = expandIncoming(codeText, entries, reveal);
+      exBubble($('exLogB'), 'recv', codeText, 'AES-GCM verified · code words: ' + expanded);
+    } catch (err) {
+      exBubble($('exLogB'), 'err', 'AES-GCM authentication failed — the blob was tampered with or the passphrase is wrong.');
+    }
+  }
+
+  $('exSend').addEventListener('click', exSend);
+  $('exMsg').addEventListener('keydown', (e) => { if (e.key === 'Enter') exSend(); });
+  $('exPass').addEventListener('change', () => { exKeyCache.pass = null; exKeyCache.key = null; });
+  $('exTamper').addEventListener('click', () => {
+    if (!exLastBlob) return;
+    exLastBlob.ciphertext = flipFirstByte(exLastBlob.ciphertext);
+    exRenderWire();
+    clearTimeout(exDeliverTimer);
+    exDeliverTimer = setTimeout(exDeliver, 400);
+  });
+
+  /* ================================ v2 · 6 · Roles & permissions matrix */
+  const ROLE_CAPS = [
+    { label: 'Send messages (when the send policy allows)', roles: ['owner', 'admin', 'member'], policyHint: true },
+    { label: 'Leave the room, view room info', roles: ['owner', 'admin', 'member', 'guest'] },
+    { label: 'Invite friends · create invite links', roles: ['owner', 'admin'] },
+    { label: 'Kick members (owner can kick anyone except themselves)', roles: ['owner', 'admin'] },
+    { label: 'Manage room settings — name, picture, description, access, send policy', roles: ['owner', 'admin'] },
+    { label: 'Manage join requests (protected rooms)', roles: ['owner', 'admin'] },
+    { label: 'Change member roles between admin and member', roles: ['owner'] },
+    { label: 'Delete the room · transfer ownership on leave', roles: ['owner'] },
+  ];
+  let roleState = { role: 'owner', policy: 'everyone' };
+
+  function renderRoles() {
+    const list = $('rolesList');
+    list.innerHTML = '';
+    const policyBlocksSender = roleState.policy === 'admins' && roleState.role === 'member';
+    ROLE_CAPS.forEach((cap) => {
+      const has = cap.roles.includes(roleState.role);
+      const li = document.createElement('li');
+      if (has && cap.policyHint && policyBlocksSender) {
+        li.className = 'policy';
+        li.innerHTML = '<span class="cap">!</span><span><strong>' + esc(cap.label) + '</strong> — normally yes for this role, but the send policy is set to <code>admins</code>, so this member cannot send.</span>';
+      } else {
+        li.className = has ? 'yes' : 'no';
+        const mark = document.createElement('span');
+        mark.className = 'cap';
+        mark.textContent = has ? '✓' : '✗';
+        const span = document.createElement('span');
+        span.textContent = cap.label;
+        li.append(mark, span);
+      }
+      list.append(li);
+    });
+    if (roleState.role === 'guest') {
+      const li = document.createElement('li');
+      li.className = 'policy';
+      li.innerHTML = '<span class="cap">!</span><span><code>guest</code> is read-only by design (currently unused in normal flows).</span>';
+      list.append(li);
+    }
+    document.querySelectorAll('#rolePick .seg-btn').forEach((b) =>
+      b.setAttribute('aria-pressed', String(b.dataset.role === roleState.role)));
+  }
+
+  document.querySelectorAll('#rolePick .seg-btn').forEach((b) =>
+    b.addEventListener('click', () => { roleState.role = b.dataset.role; renderRoles(); }));
+  $('sendPolicy').addEventListener('change', () => { roleState.policy = $('sendPolicy').value; renderRoles(); });
+  renderRoles();
+
   /* ============================================================ Init */
   renderDictRows();
   renderSealed();

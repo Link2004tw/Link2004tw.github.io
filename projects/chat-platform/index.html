@@ -72,6 +72,9 @@
             <button type="button" role="tab" class="tab-btn" id="tab-tour" aria-controls="panel-tour" aria-selected="true" tabindex="0" data-tab="tour">1 · Screen tour</button>
             <button type="button" role="tab" class="tab-btn" id="tab-dict" aria-controls="panel-dict" aria-selected="false" tabindex="-1" data-tab="dict">2 · Encrypted dictionary</button>
             <button type="button" role="tab" class="tab-btn" id="tab-msg" aria-controls="panel-msg" aria-selected="false" tabindex="-1" data-tab="msg">3 · Code-word messages</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-journey" aria-controls="panel-journey" aria-selected="false" tabindex="-1" data-tab="journey">4 · Message journey</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-exchange" aria-controls="panel-exchange" aria-selected="false" tabindex="-1" data-tab="exchange">5 · Live E2EE exchange</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-roles" aria-controls="panel-roles" aria-selected="false" tabindex="-1" data-tab="roles">6 · Roles & permissions</button>
           </div>
 
           <!-- ===== 1. Screen tour ===== -->
@@ -212,6 +215,138 @@
                 </div>
               </div>
             </div>
+          </div>
+
+          <!-- ===== 4 · Message journey ===== -->
+          <div class="tabpanel" role="tabpanel" id="panel-journey" aria-labelledby="tab-journey" tabindex="0" hidden>
+            <div class="panel-block">
+              <div class="control-row">
+                <label class="control-label" for="jrMsg">Message</label>
+                <input id="jrMsg" class="text-input" value="See you at home tomorrow?" maxlength="80">
+                <button type="button" class="btn-small" id="jrSend">Send</button>
+                <label class="jr-wrong toggle-inline"><input type="checkbox" id="jrWrongWay"> show the wrong way (?token= in the URL)</label>
+              </div>
+            </div>
+            <ol class="jr-flow" id="jrFlow">
+              <li class="jr-step" data-step="0">
+                <h4>1 · Compose on the phone</h4>
+                <p class="jr-body">The message is typed in the Flutter client. <span class="jr-msg" id="jrPreview"></span></p>
+              </li>
+              <li class="jr-step" data-step="1">
+                <h4>2 · WebSocket handshake</h4>
+                <pre class="jr-pre" id="jrHandshake"></pre>
+                <p class="jr-warn small" id="jrWarn" hidden></p>
+              </li>
+              <li class="jr-step" data-step="2">
+                <h4>3 · Frame travels over <code>/ws/chat</code></h4>
+                <p class="jr-body">The live-message channel also carries edits, deletes, typing and
+                  presence — and the chunked media-upload protocol
+                  (<code>file-start</code> → chunks → <code>file-complete</code>).</p>
+              </li>
+              <li class="jr-step" data-step="3">
+                <h4>4 · Backend stores an encrypted document</h4>
+                <pre class="jr-pre" id="jrDoc"></pre>
+                <p class="jr-body small">Messages are stored encrypted at rest in the
+                  <code>chat_messages</code> database — the server-side store holds the ciphertext,
+                  IV and auth tag, not the plaintext.</p>
+              </li>
+              <li class="jr-step" data-step="4">
+                <h4>5 · Fan-out on <code>/ws/chat</code></h4>
+                <p class="jr-body">Every connected member of the chat receives the message frame
+                  and renders it with their local dictionary state.</p>
+              </li>
+              <li class="jr-step" data-step="5">
+                <h4>6 · Chat-list updates on <code>/ws/chat-list</code></h4>
+                <p class="jr-body">The list channel pushes <code>new-message</code> and
+                  <code>unread-update</code> events, so unread badges move even for chats that are
+                  not open.</p>
+              </li>
+            </ol>
+            <p class="disclaimer small muted" id="jrNote" aria-live="polite"></p>
+            <p class="disclaimer small muted">An animation of the flow documented in the project notes
+              and spec — no network traffic happens on this page. The JWT is shown as a placeholder;
+              the real client sends the Clerk JWT as a <code>Sec-WebSocket-Protocol</code> subprotocol
+              entry.</p>
+          </div>
+
+          <!-- ===== 5 · Live E2EE exchange ===== -->
+          <div class="tabpanel" role="tabpanel" id="panel-exchange" aria-labelledby="tab-exchange" tabindex="0" hidden>
+            <div class="ex-grid">
+              <div class="ex-pane">
+                <h4>Fady's phone</h4>
+                <div class="control-row">
+                  <input id="exMsg" class="text-input" placeholder="m h t — or plain words" maxlength="80">
+                  <button type="button" class="btn-small" id="exSend">Send</button>
+                </div>
+                <div class="ex-log" id="exLogA" aria-label="Fady's sent messages"></div>
+              </div>
+              <div class="ex-wire">
+                <h4>What the server sees</h4>
+                <pre id="exWire" class="jr-pre">no messages yet</pre>
+                <div class="control-row">
+                  <button type="button" class="btn-small btn-danger" id="exTamper">Tamper: flip a byte</button>
+                </div>
+                <p class="small muted">Opaque blobs only — the code-word dictionary is wrapped per
+                  member and the server never sees the passphrase.</p>
+              </div>
+              <div class="ex-pane">
+                <h4>Maya's phone</h4>
+                <div class="control-row">
+                  <label class="control-label" for="exPass">passphrase</label>
+                  <input id="exPass" class="text-input" type="password" value="" placeholder="enter to decrypt" autocomplete="off">
+                </div>
+                <div class="ex-log" id="exLogB" aria-label="Maya's received messages"></div>
+              </div>
+            </div>
+            <p class="disclaimer small muted" id="exStatus">The exchange key is derived once per
+              passphrase (PBKDF2-HMAC-SHA256, 600,000 iterations) and reused with a fresh IV per
+              message — the derive-once pattern. Real WebCrypto in your browser; code words come from
+              tab 2's dictionary. The channel between the phones is a page variable, not a network.</p>
+          </div>
+
+          <!-- ===== 6 · Roles & permissions ===== -->
+          <div class="tabpanel" role="tabpanel" id="panel-roles" aria-labelledby="tab-roles" tabindex="0" hidden>
+            <div class="roles-grid">
+              <div class="panel-block">
+                <h3>Pick your role</h3>
+                <div class="control-row">
+                  <div class="seg" role="group" aria-label="Your role" id="rolePick">
+                    <button type="button" class="seg-btn" data-role="owner" aria-pressed="true">owner</button>
+                    <button type="button" class="seg-btn" data-role="admin" aria-pressed="false">admin</button>
+                    <button type="button" class="seg-btn" data-role="member" aria-pressed="false">member</button>
+                    <button type="button" class="seg-btn" data-role="guest" aria-pressed="false">guest</button>
+                  </div>
+                </div>
+                <div class="control-row">
+                  <label class="control-label" for="sendPolicy">Send policy</label>
+                  <select id="sendPolicy" class="text-input">
+                    <option value="everyone" selected>everyone</option>
+                    <option value="admins">admins only</option>
+                  </select>
+                </div>
+                <ul class="roles-list" id="rolesList" aria-live="polite"></ul>
+              </div>
+              <div class="panel-block">
+                <h3>Room access types</h3>
+                <ul class="rules-list small muted">
+                  <li><code>public</code> — anyone can join.</li>
+                  <li><code>protected</code> — send a join request, an admin approves.</li>
+                  <li><code>private</code> — invite-only: admin invite or invite link.</li>
+                  <li><code>direct</code> (DMs) — no invite links, no settings changes, no role management; access can never be changed to direct.</li>
+                </ul>
+                <h3>Ownership rules</h3>
+                <ul class="rules-list small muted">
+                  <li>Room creator becomes owner automatically.</li>
+                  <li>Owner can change roles between admin and member — never their own or another owner's.</li>
+                  <li>Owner cannot demote themselves — they leave, and ownership transfers to the first admin, then the first member, by join order.</li>
+                  <li>When the last member leaves, the room is deleted entirely.</li>
+                </ul>
+              </div>
+            </div>
+            <p class="disclaimer small muted">Straight from the backend's
+              <a href="https://github.com/Link2004tw/chat-system/blob/master/DOCS/chat-system-spec.md"><code>chat-system-spec.md</code></a>
+              — the owner/admin/member/guest hierarchy and the <code>canSendMessages</code> policy
+              (default <code>everyone</code>) as implemented by the Fastify backend.</p>
           </div>
         </div>
       </div>
