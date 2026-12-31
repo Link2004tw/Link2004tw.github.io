@@ -1,11 +1,20 @@
 // Verifies that local href/src links resolve, and blocks private fields.
+// Private values are never stored in this public repo: detection uses patterns,
+// plus optional extra literals supplied at run time via FORBIDDEN_FIELDS.
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, dirname, resolve, relative, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const SKIP = new Set(['.git', '.github', 'node_modules', 'scripts']);
-const FORBIDDEN = ['REDACTED'];
+const SKIP = new Set(['.git', '.github', 'node_modules', '_site', '.next']);
+const TEXT_EXT = new Set(['.html', '.css', '.js', '.mjs', '.json', '.md', '.yml', '.yaml']);
+const FORBIDDEN_PATTERNS = [
+  { name: 'phone number', re: /(?<!\d)(?:\+?20|0)1[0125][ -]?\d{4}[ -]?\d{4}(?!\d)/g },
+  { name: 'national ID', re: /(?<!\d)\d{14}(?!\d)/g },
+  { name: 'private key', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
+];
+const extraForbidden = (process.env.FORBIDDEN_FIELDS || '')
+  .split(',').map((s) => s.trim()).filter(Boolean);
 
 async function walk(dir) {
   const out = [];
@@ -22,10 +31,18 @@ const errors = [];
 const files = await walk(root);
 
 for (const file of files) {
-  if (!['.html', '.css', '.js', '.json', '.md'].includes(extname(file))) continue;
+  if (!TEXT_EXT.has(extname(file))) continue;
   const text = await readFile(file, 'utf8');
-  for (const secret of FORBIDDEN) {
-    if (text.includes(secret)) errors.push(relative(root, file) + ': contains a forbidden private field');
+  for (const { name, re } of FORBIDDEN_PATTERNS) {
+    re.lastIndex = 0;
+    if (re.test(text)) {
+      errors.push(relative(root, file) + ': contains a forbidden field (' + name + ')');
+    }
+  }
+  for (const value of extraForbidden) {
+    if (text.includes(value)) {
+      errors.push(relative(root, file) + ': contains a forbidden field (FORBIDDEN_FIELDS)');
+    }
   }
 }
 
