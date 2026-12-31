@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LinkChat — A Full-Stack Chat Platform | Fady Sidhom</title>
+  <meta name="description" content="Interactive tour of LinkChat, a three-repo chat platform: eight real Flutter screens, a live WebCrypto encrypted code-word dictionary, and a plaintext-to-code-words message demo.">
+  <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="stylesheet" href="../../assets/base.css">
+  <link rel="stylesheet" href="demo.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../../">
+        <img src="../../assets/favicon.svg" alt="" width="32" height="32">
+        <span>Fady Sidhom <small>· project demos</small></span>
+      </a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="../../">All demos</a>
+        <a href="https://github.com/Link2004tw/linkchat">Repository</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow">Full-stack · Flutter · Realtime · E2EE</p>
+        <h1>LinkChat — a full-stack <span class="grad-text">chat platform</span></h1>
+        <p class="lede">Rooms and direct messages with real roles and permissions, live messaging over
+          WebSockets, chunked media uploads, friends and invite links, and an end-to-end encrypted per-chat
+          code-word dictionary. One Fastify backend and CouchDB store, two real clients — and a design
+          where authentication, presence, ordering and reconnect behaviour were built together.</p>
+        <ul class="chips" aria-label="Stack">
+          <li class="chip">Flutter</li><li class="chip">Dart</li><li class="chip">TypeScript</li>
+          <li class="chip">Fastify 5</li><li class="chip">CouchDB</li><li class="chip">Clerk</li>
+          <li class="chip">WebSockets</li><li class="chip">Next.js 16</li><li class="chip">Redis (optional)</li>
+          <li class="chip">Cloudinary</li>
+        </ul>
+        <p class="project-line muted">A personal project built end to end across three repositories:
+          <a href="https://github.com/Link2004tw/linkchat">linkchat</a> (the maintained Flutter client),
+          <a href="https://github.com/Link2004tw/chat-system">chat-system</a> (the Fastify + TypeScript
+          backend) and <a href="https://github.com/Link2004tw/chat-demo">chat-demo</a> (the reference
+          Next.js web client). It replaced an earlier Firebase-backed prototype.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/Link2004tw/linkchat">Flutter client <span aria-hidden="true">↗</span></a>
+          <a class="btn" href="https://github.com/Link2004tw/chat-system">Backend <span aria-hidden="true">↗</span></a>
+          <a class="btn" href="https://github.com/Link2004tw/chat-demo">Web client <span aria-hidden="true">↗</span></a>
+          <a class="btn" href="https://fadysidhom.vercel.app/projects/chat-platform">Full write-up <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Demo ============ -->
+    <section aria-labelledby="demo-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Try it</p>
+          <h2 id="demo-heading">Three ways into a complete chat system</h2>
+          <p class="muted">Walk the eight real Flutter screens first, then test the per-chat dictionary:
+            seal and unlock it with WebCrypto, and watch plaintext turn into code words before it leaves
+            the device. Every tab says what is a real screenshot, what is real cryptography, and what is a
+            simulation.</p>
+        </div>
+
+        <div class="demo-card card">
+          <div class="tabbar" role="tablist" aria-label="Project demos">
+            <button type="button" role="tab" class="tab-btn" id="tab-tour" aria-controls="panel-tour" aria-selected="true" tabindex="0" data-tab="tour">1 · Screen tour</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-dict" aria-controls="panel-dict" aria-selected="false" tabindex="-1" data-tab="dict">2 · Encrypted dictionary</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-msg" aria-controls="panel-msg" aria-selected="false" tabindex="-1" data-tab="msg">3 · Code-word messages</button>
+          </div>
+
+          <!-- ===== 1. Screen tour ===== -->
+          <div class="tabpanel" role="tabpanel" id="panel-tour" aria-labelledby="tab-tour" tabindex="0">
+            <div class="tour-grid">
+              <div class="phone-stage">
+                <div class="phone">
+                  <img id="tourImg" src="figures/01_chat_list.png" alt="Chat list screen with Design Team, Maya Chen, Weekend Trip, Book Club, Alex Rivera and Sam Okafor conversations" width="780" height="1688">
+                </div>
+                <p class="phone-caption small muted"><span class="badge badge-green">Real screen</span>
+                  rendered from the Flutter widget tree with mocked providers — no network.</p>
+              </div>
+
+              <div class="tour-info">
+                <p class="tour-count" id="tourCount">1 / 8</p>
+                <h3 class="tour-title" id="tourTitle">Chat list</h3>
+                <p class="tour-kicker" id="tourKicker">Chats</p>
+                <p class="tour-desc" id="tourDesc"></p>
+                <div class="tour-controls">
+                  <button type="button" class="btn btn-small" id="tourPrev">← Previous</button>
+                  <button type="button" class="btn btn-small btn-primary" id="tourNext">Next →</button>
+                </div>
+                <div class="tour-list" id="tourList" role="group" aria-label="Jump to a screen"></div>
+              </div>
+            </div>
+            <p class="disclaimer muted small">The screenshots come from <code>tool/screenshots_test.dart</code>
+              in the client repo: it pumps the real widgets with mocked providers. Names, messages, counts
+              and times are fixture data, not a live server session. Use the screen list or the
+              previous/next buttons (arrow keys work when focus is inside this panel).</p>
+          </div>
+
+          <!-- ===== 2. Encrypted dictionary ===== -->
+          <div class="tabpanel" role="tabpanel" id="panel-dict" aria-labelledby="tab-dict" tabindex="0" hidden>
+            <div class="e2ee-grid">
+              <section class="panel-block" aria-labelledby="dict-plain-heading">
+                <h3 id="dict-plain-heading">Plaintext dictionary · client only</h3>
+                <p class="small muted">Each row maps a short code to its real meaning. In the app this
+                  list exists only after a member unlocks the blob; the server never receives these words
+                  in the clear.</p>
+                <div class="dict-rows" id="dictRows"></div>
+                <div class="control-row dict-row-actions">
+                  <button type="button" class="btn btn-small" id="dictAdd">+ Add code word</button>
+                  <button type="button" class="btn btn-small" id="dictReset">Reset to screenshot dictionary</button>
+                </div>
+
+                <label class="control-label" for="dictPass">Shared passphrase (used to seal)</label>
+                <input type="text" id="dictPass" class="text-input" value="meet-at-the-old-mill" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="128">
+                <div class="control-row">
+                  <button type="button" class="btn btn-primary" id="dictSeal">Seal dictionary · PBKDF2 600,000 + AES-256-GCM</button>
+                </div>
+                <p class="disclaimer small muted" id="dictStatus" role="status" aria-live="polite">Edit the rows or keep the defaults, then seal the dictionary.</p>
+                <p class="disclaimer muted small"><strong>Honest label:</strong> the cryptography in this
+                  tab is real WebCrypto (PBKDF2-HMAC-SHA256 → AES-256-GCM), matching the repository's
+                  <code>locked-v1</code> model in <code>dictionary_crypto.dart</code>: a fresh 16-byte salt,
+                  600,000 iterations, a 12-byte IV and a 16-byte GCM tag. The repo also supports
+                  per-device X25519 wraps; that model is not reimplemented on this page.</p>
+              </section>
+
+              <section class="panel-block" aria-labelledby="dict-blob-heading">
+                <h3 id="dict-blob-heading">What the backend stores</h3>
+                <div class="blob-meta">
+                  <span class="badge">opaque blob</span>
+                  <span class="chip" id="dictVersion">not sealed</span>
+                  <span class="chip" id="dictBlobSize">— B</span>
+                  <span class="chip" id="dictSealMs">— ms</span>
+                </div>
+                <pre class="code-box" id="dictBlob" tabindex="0">Not sealed yet — seal the dictionary on the left and the payload appears here.</pre>
+                <p class="small muted" id="dictLimits">The backend validates the KDF block (alg
+                  <code>pbkdf2-sha256</code>, non-empty salt up to 256 chars, 50,000–10,000,000 iterations)
+                  and caps the ciphertext at 64 KB; the default client iteration count is 600,000. Salt and
+                  iterations are public by design — secrecy lives in the passphrase.</p>
+
+                <div class="unlock-box">
+                  <h4>Open the blob</h4>
+                  <p class="small muted">Both passphrase fields start with the same shared value. Change
+                    the unlock passphrase by one character to watch AES-GCM reject it.</p>
+                  <label class="control-label" for="dictUnlockPass">Unlock passphrase</label>
+                  <input type="text" id="dictUnlockPass" class="text-input" value="meet-at-the-old-mill" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="128">
+                  <div class="control-row">
+                    <button type="button" class="btn btn-primary" id="dictUnlock" disabled>Unlock dictionary</button>
+                    <button type="button" class="btn btn-danger" id="dictTamper" disabled>Tamper: flip a byte</button>
+                  </div>
+                  <p class="disclaimer small muted" id="dictUnlockStatus" role="status" aria-live="polite">Seal a dictionary first.</p>
+                  <div class="unlocked-list" id="dictUnlocked"></div>
+                </div>
+              </section>
+            </div>
+            <p class="disclaimer muted small">Version starts at 1 and increments on every seal, echoing the
+              backend's strictly increasing version rule. Tampering is simulated by flipping one byte of
+              the ciphertext before decryption; the server itself never decrypts or inspects the blob.</p>
+          </div>
+
+          <!-- ===== 3. Code-word messages ===== -->
+          <div class="tabpanel" role="tabpanel" id="panel-msg" aria-labelledby="tab-msg" tabindex="0" hidden>
+            <div class="msg-grid">
+              <div class="panel-block">
+                <h3>Your message (plaintext)</h3>
+                <label class="control-label" for="msgInput">Typed on your device — never sent as-is</label>
+                <textarea id="msgInput" class="text-area" rows="3" spellcheck="false">Mark home tomorrow, lunch on Saturday!</textarea>
+                <p class="small muted">The dictionary from tab 2 is applied before the message leaves
+                  the device. Edit the dictionary there — or add a phrase entry below — and this preview
+                  updates.</p>
+                <div class="control-row">
+                  <button type="button" class="btn btn-small" id="msgAddPhrase">Add phrase "Mark and Sarah" → m2</button>
+                </div>
+                <fieldset class="reveal-fieldset">
+                  <legend class="control-label">What the recipient chooses to reveal</legend>
+                  <div class="reveal-list" id="msgReveal"></div>
+                </fieldset>
+                <p class="disclaimer muted small"><strong>Real algorithm:</strong> this is a direct port
+                  of the static <code>replaceOutgoing</code> / <code>expandIncoming</code> methods in
+                  <code>lib/services/dictionary_crypto.dart</code>, word-boundary handling and <code>+</code>
+                  stacking included. No network is involved.</p>
+              </div>
+
+              <div class="msg-flow">
+                <div class="panel-block">
+                  <h3>On the wire · what leaves the device</h3>
+                  <p class="code-line" id="msgOutgoing"></p>
+                  <p class="small muted">An observer without the dictionary sees only code words and
+                    <code>+</code> stacks — the mapping lives in the encrypted dictionary blob.</p>
+                </div>
+                <div class="msg-arrow" aria-hidden="true">↓</div>
+                <div class="panel-block">
+                  <h3>Recipient · with the dictionary</h3>
+                  <p class="code-line" id="msgIncoming"></p>
+                  <p class="small muted">Only checked codes expand; unchecked or unknown codes stay
+                    literal, and <code>+</code> stacks become space-joined meanings.</p>
+                </div>
+                <div class="panel-block">
+                  <h3>Rules in this transform</h3>
+                  <ul class="rules-list small muted">
+                    <li>Whole words only and case-sensitive: <code>Mark</code> matches, <code>MARK</code> and <code>Marker</code> do not.</li>
+                    <li>Consecutive dictionary words separated only by whitespace stack: <code>Mark home tomorrow</code> → <code>m+h+t</code>.</li>
+                    <li>Punctuation or a non-dictionary word breaks a stack; phrase meanings match as whole phrases first.</li>
+                    <li>Codes already in the text pass through untouched, and when expanding, longer codes win over prefixes.</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ How it works ============ -->
+    <section aria-labelledby="how-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Architecture</p>
+          <h2 id="how-heading">One backend, two clients, seven databases</h2>
+          <p class="muted">The platform is split across three repositories with an explicit REST and
+            WebSocket contract, a CouchDB data model created idempotently at boot, and optional services
+            that stay harmless when they are not configured.</p>
+        </div>
+
+        <div class="arch-diagram" role="img" aria-label="Architecture diagram: the Flutter client linkchat and the Next.js client chat-demo both call the chat-system Fastify backend over REST and two WebSocket channels. chat-system uses CouchDB as its single datastore, Clerk for identity, Cloudinary for media, and optional Redis and FCM.">
+          <div class="arch-row arch-clients">
+            <div class="arch-node">
+              <p class="arch-kicker">Client · maintained</p>
+              <h3>linkchat <small>Flutter</small></h3>
+              <p>Android · Linux desktop · web. Riverpod layered architecture, Drift local-first storage,
+                Hive encrypted cache, code-word dictionary UI.</p>
+            </div>
+            <div class="arch-node">
+              <p class="arch-kicker">Client · reference</p>
+              <h3>chat-demo <small>Next.js 16</small></h3>
+              <p>Route handlers under <code>app/api/**</code> proxy every REST call and attach the
+                caller's Clerk JWT server-side; markdown, replies, search, admin sheets.</p>
+            </div>
+          </div>
+          <div class="arch-link"><span>REST <code>Authorization: Bearer &lt;jwt&gt;</code> · <code>/ws/chat</code> · <code>/ws/chat-list</code> · WS token in <code>Sec-WebSocket-Protocol</code> ↓</span></div>
+          <div class="arch-node arch-backend">
+            <p class="arch-kicker">Backend · API + realtime</p>
+            <h3>chat-system <small>Fastify 5 + TypeScript</small></h3>
+            <p>REST for chats, rooms, DMs, friends, requests, invites, messages, users and media; two
+              WebSocket channels; Clerk JWT verification; zod validation; helmet; CORS allow-list;
+              rate limits with Redis or an in-memory fallback; Clerk relay for the Flutter web build.</p>
+          </div>
+          <div class="arch-link"><span>stores · identity · media · optional services ↓</span></div>
+          <div class="arch-row arch-services">
+            <div class="arch-mini"><strong>CouchDB</strong><span>Sole datastore · 7 databases + Mango indexes</span></div>
+            <div class="arch-mini"><strong>Clerk</strong><span>Identity · JWT verification</span></div>
+            <div class="arch-mini"><strong>Cloudinary</strong><span>Media · 10 MB cap, content-sniffed</span></div>
+            <div class="arch-mini arch-optional"><strong>Redis</strong><span>Optional · read-through cache + per-user rate limits</span></div>
+            <div class="arch-mini arch-optional"><strong>FCM</strong><span>Optional · push, no-ops when unset</span></div>
+          </div>
+        </div>
+
+        <div class="feature-grid">
+          <article class="card">
+            <h3>Three repos, one contract</h3>
+            <p>Adding a second front end forced the REST and WebSocket contract to be explicit rather than
+              assumed by the Flutter app. Clients call the same API, and the web client only proxies it.</p>
+          </article>
+          <article class="card">
+            <h3>CouchDB as the single datastore</h3>
+            <p><code>chat_users</code>, <code>chat_usernames</code>, <code>chat_chats</code>,
+              <code>chat_members</code>, <code>chat_messages</code>, <code>chat_friendrequests</code>,
+              <code>chat_chatrequests</code> — with a dedicated document recording the Firestore →
+              CouchDB migration.</p>
+          </article>
+          <article class="card">
+            <h3>Two WebSocket channels</h3>
+            <p><code>/ws/chat</code> carries a room's live messages, edits, deletes, typing, presence and
+              the chunked media protocol (<code>file-start</code> → chunks → <code>file-complete</code>).
+              <code>/ws/chat-list</code> pushes <code>new-message</code>, <code>unread-update</code> and
+              <code>mark-read</code>.</p>
+          </article>
+          <article class="card">
+            <h3>Tokens never in URLs</h3>
+            <p>The Clerk JWT travels as <code>Authorization: Bearer</code> on REST and as a
+              <code>Sec-WebSocket-Protocol</code> entry (<code>chat, &lt;jwt&gt;</code>) on WebSockets —
+              deliberately not as a query parameter, where it would leak into access logs, proxies and
+              browser history.</p>
+          </article>
+          <article class="card">
+            <h3>Encryption where it matters</h3>
+            <p>Messages are encrypted at rest (<code>content</code> + <code>iv</code> +
+              <code>authTag</code> + <code>encryptionVersion</code>). The per-chat code-word dictionary
+              is end-to-end encrypted client-side, so the server only ever stores opaque blobs.</p>
+          </article>
+          <article class="card">
+            <h3>Optional means off, not broken</h3>
+            <p>Redis read-through caching and FCM push stay disabled and harmless until their environment
+              variables are set, so local development needs only CouchDB and Clerk.</p>
+          </article>
+        </div>
+
+        <div class="callout card">
+          <h3>The code-word dictionary, in two access models</h3>
+          <div class="callout-grid">
+            <div>
+              <h4>Passphrase-locked (<code>locked-v1</code>)</h4>
+              <p class="small muted">Entries are AES-256-GCM ciphertext under a key derived from a shared
+                passphrase with PBKDF2-HMAC-SHA256. There are no wraps — possessing the passphrase is
+                access. The KDF block (salt, iterations) is public by design.</p>
+            </div>
+            <div>
+              <h4>Device-key wraps (X25519)</h4>
+              <p class="small muted">Each device generates an X25519 keypair whose seed stays in secure
+                storage. The shared 32-byte chat key is wrapped per member device with an ephemeral
+                X25519 pair + AES-256-GCM, AAD-bound to <code>dict-wrap:&lt;userId&gt;</code>; entries are
+                encrypted under the chat key.</p>
+            </div>
+          </div>
+          <p class="small muted callout-note"><strong>Accepted risks, documented in
+            <code>SECURITY-NOTES.md</code>:</strong> any member who can read the dictionary can rewrite
+            it (the server cannot verify content without breaking E2E); in locked mode passphrase
+            strength <em>is</em> the security, with no attempt limiting on a fetched blob. The demo in
+            tab 2 reimplements the <code>locked-v1</code> path only.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Results ============ -->
+    <section aria-labelledby="results-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Results</p>
+          <h2 id="results-heading">What the three repositories contain</h2>
+          <p class="muted">Code size, test counts and checks from the project's own repository notes.</p>
+        </div>
+
+        <div class="stat-grid">
+          <div class="stat"><span class="k">Flutter client tests</span><span class="v">426 tests · 40 files</span><span class="s">all passing</span></div>
+          <div class="stat"><span class="k">Hand-written Dart under <code>lib/</code></span><span class="v">87 files · ~17,300 lines</span><span class="s">plus a generated Drift file</span></div>
+          <div class="stat"><span class="k">Backend TypeScript</span><span class="v">61 files · ~9,900 lines</span><span class="s">plus 14 smoke / e2e scripts</span></div>
+          <div class="stat"><span class="k">Datastore + realtime</span><span class="v">7 CouchDB databases · 2 WS channels</span><span class="s">Mango indexes at boot</span></div>
+          <div class="stat"><span class="k">Media upload cap</span><span class="v">10 MB</span><span class="s">server-side content sniffing</span></div>
+          <div class="stat"><span class="k">Web client</span><span class="v">Next.js 16</span><span class="s">reference implementation of the same API</span></div>
+        </div>
+
+        <div class="checks card">
+          <h3>Checks clean in the repositories</h3>
+          <ul class="check-list">
+            <li><span class="tick" aria-hidden="true">✓</span> <code>flutter test</code> — 426 tests across 40 test files</li>
+            <li><span class="tick" aria-hidden="true">✓</span> <code>flutter analyze</code> — clean</li>
+            <li><span class="tick" aria-hidden="true">✓</span> <code>tsc --noEmit</code> and ESLint — clean</li>
+          </ul>
+          <p class="small muted">The eight screenshots on this page were rendered from the real Flutter
+            screens by <code>tool/screenshots_test.dart</code> with mocked providers (no network).</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ What I built ============ -->
+    <section aria-labelledby="built-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">What I built</p>
+          <h2 id="built-heading">A personal project, end to end</h2>
+          <p class="muted">Backend, maintained Flutter client and reference web client — all three
+            repositories were built as one system.</p>
+        </div>
+        <div class="built-grid">
+          <article class="card">
+            <h3>The backend · <code>chat-system</code></h3>
+            <ul class="built-list">
+              <li>REST API for chats, rooms, DMs, friends, requests, invites, join requests, messages,
+                users and media.</li>
+              <li>Both WebSocket channels; Clerk JWT verification; CouchDB stores and indexes.</li>
+              <li>Cloudinary media with server-side content sniffing and a 10 MB cap.</li>
+              <li>Redis-backed rate limits with an in-memory fallback; zod validation; helmet, CORS
+                allow-list and global per-IP limits.</li>
+              <li>A Clerk relay so the Flutter web build can call the Clerk Frontend API.</li>
+            </ul>
+          </article>
+          <article class="card">
+            <h3>The Flutter client · <code>linkchat</code></h3>
+            <ul class="built-list">
+              <li>Layered <code>core → models → repositories → providers → screens/widgets →
+                services/db</code> architecture with Riverpod.</li>
+              <li>Chat list and live room; groups and role management; friends and DMs; media pickers
+                and upload progress.</li>
+              <li>Message search, replies, forwarding, mentions, typing and presence; invite links and
+                deep links.</li>
+              <li>The encrypted dictionary UI; Hive encrypted cache at rest; a Drift/SQLite local-first
+                storage layer.</li>
+              <li>Push wiring and a Material 3 theming system.</li>
+            </ul>
+          </article>
+          <article class="card">
+            <h3>The Next.js client · <code>chat-demo</code></h3>
+            <ul class="built-list">
+              <li>Server route handlers under <code>app/api/**</code> proxy every REST call.</li>
+              <li>The caller's Clerk JWT is attached server-side.</li>
+              <li>Markdown rendering, replies, message search, room settings and admin sheets.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Gallery ============ -->
+    <section aria-labelledby="gallery-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Gallery</p>
+          <h2 id="gallery-heading">All eight real Flutter screens</h2>
+          <p class="muted">Same screens as the tour — rendered offline from the real widgets. The client
+            runs on Android, Linux desktop and the web.</p>
+        </div>
+        <div class="gallery-grid">
+          <figure class="card figure-card">
+            <img src="figures/01_chat_list.png" alt="Chat list screen: Design Team, Maya Chen, Weekend Trip (muted, 2 mentions), Book Club, Alex Rivera and Sam Okafor, with unread badges and Chats/Friends/Requests tabs" loading="lazy" width="780" height="1688">
+            <figcaption><strong>Chat list.</strong> Unread and mention badges, previews and bottom navigation.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/02_chat_room.png" alt="Design Team room: message bubbles from alice, bob and priya with a mention badge, replies, read receipts, typing indicator and composer" loading="lazy" width="780" height="1688">
+            <figcaption><strong>Design Team room.</strong> Presence, mentions, read receipts and typing.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/03_direct_chat_dark.png" alt="Direct message with Maya Chen in dark mode, discussing an invite link opened on a phone and deep links" loading="lazy" width="780" height="1688">
+            <figcaption><strong>Direct chat, dark mode.</strong> A one-to-one DM with invite-link and deep-link messages.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/04_friends.png" alt="Friends screen listing Maya Chen, Alice Park, Bob Torres, Priya Nair, Sam Okafor and Diego Morales with chat actions" loading="lazy" width="780" height="1688">
+            <figcaption><strong>Friends.</strong> Friend list with usernames and one-tap open-DM actions.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/05_requests.png" alt="Requests screen with incoming friend requests from Carol and Diego offering Accept/Decline, and outgoing requests to Nadia and Omar offering Cancel" loading="lazy" width="780" height="1688">
+            <figcaption><strong>Requests.</strong> Incoming accept/decline and outgoing cancel.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/06_room_settings.png" alt="Room settings for Design Team: public badge, who can send, created by fady, your role owner, room photo/name/description, change access, only admins can send toggle, invite people and invite link" loading="lazy" width="780" height="1688">
+            <figcaption><strong>Room settings.</strong> Admin controls, access, send policy and invite link.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/07_room_members.png" alt="Design Team member list with roles: fady owner, alice admin, bob and priya member, sam guest, presence dots, overflow menus and Leave room" loading="lazy" width="780" height="1688">
+            <figcaption><strong>Room members.</strong> Owner / admin / member / guest roles and presence.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/08_code_words.png" alt="Code words screen for Design Team: entries m Mark, h home, l lunch, t tomorrow, s Saturday, edit/delete icons, wrapped member list fady alice bob, stacking tip and Add code word button" loading="lazy" width="780" height="1688">
+            <figcaption><strong>Code words.</strong> Encrypted per-chat dictionary and wrapped members.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Sources ============ -->
+    <section aria-labelledby="sources-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Source</p>
+          <h2 id="sources-heading">Three repositories, design docs and security notes</h2>
+        </div>
+        <div class="sources card">
+          <p class="muted">The Flutter client is the maintained app; the Next.js client is a reference
+            implementation of the same API. Run steps for each repository are in its README.</p>
+          <ul class="source-list">
+            <li><a href="https://github.com/Link2004tw/linkchat">linkchat</a> — Flutter client (Android, Linux desktop and web), <a href="https://github.com/Link2004tw/linkchat/blob/master/README.md">README</a></li>
+            <li><a href="https://github.com/Link2004tw/chat-system">chat-system</a> — Fastify + TypeScript backend, <a href="https://github.com/Link2004tw/chat-system/blob/master/README.md">README</a></li>
+            <li><a href="https://github.com/Link2004tw/chat-demo">chat-demo</a> — Next.js 16 web client</li>
+            <li><a href="https://github.com/Link2004tw/chat-system/blob/master/DOCS/chat-system-spec.md">DOCS/chat-system-spec.md</a> — room types, roles, friendship rules, invites and API quick reference</li>
+            <li><a href="https://github.com/Link2004tw/chat-system/blob/master/COUCHDB_MIGRATION.md">COUCHDB_MIGRATION.md</a> — data model and the Firestore → CouchDB migration</li>
+            <li><a href="https://github.com/Link2004tw/chat-system/blob/master/SECURITY-NOTES.md">SECURITY-NOTES.md</a> — hardening checklist and accepted risks</li>
+            <li><a href="https://github.com/Link2004tw/linkchat/blob/master/lib/services/dictionary_crypto.dart">lib/services/dictionary_crypto.dart</a> — client-side dictionary crypto and message transforms</li>
+            <li><a href="https://github.com/Link2004tw/chat-system/blob/master/db/dictionary.store.ts">db/dictionary.store.ts</a> — opaque blob store, version checks and payload validation</li>
+            <li><a href="https://fadysidhom.vercel.app/projects/chat-platform">Full write-up</a> — portfolio article for the project</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>© Fady Sidhom · <a href="https://fadysidhom.vercel.app">fadysidhom.vercel.app</a></span>
+      <span><a href="https://github.com/Link2004tw/linkchat">linkchat</a> · <a href="https://github.com/Link2004tw/chat-system">chat-system</a> · <a href="../../">All demos</a></span>
+    </div>
+  </footer>
+
+  <script src="demo.js" defer></script>
+</body>
+</html>
