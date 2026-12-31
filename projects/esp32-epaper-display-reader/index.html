@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ESP32 E-Paper Display Reader — a 250×122 screen, four buttons and a web UI</title>
+  <meta name="description" content="A browser mockup of the ESP32 E-Paper Display Reader firmware: library, reading, bookmarks and settings screens driven by four buttons on a 250×122 e-paper panel, with local .txt upload and a simulated full-refresh flash.">
+  <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="stylesheet" href="../../assets/base.css">
+  <link rel="stylesheet" href="demo.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../../">
+        <img src="../../assets/favicon.svg" alt="" width="32" height="32">
+        <span>Fady Sidhom <small>· project demos</small></span>
+      </a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="../../">All demos</a>
+        <a href="https://github.com/Link2004tw/esp32-epaper-display-reader">Repository</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow">Embedded · E-Paper · IoT</p>
+        <h1>ESP32 E-Paper <span class="grad-text">Display Reader</span></h1>
+        <p class="lede">A pocket e-reader built on an ESP32 and a 2.13″ e-paper panel: books live in
+          LittleFS on the chip's internal flash, a self-hosted web interface moves them over WiFi, and
+          the whole reading experience — library, page turns, bookmarks, progress, dark mode and
+          battery meter — runs on four tactile buttons. No SD card, no proprietary anything.</p>
+        <ul class="chips" aria-label="Stack">
+          <li class="chip">C++ / Arduino</li><li class="chip">ESP32</li><li class="chip">GxEPD2</li>
+          <li class="chip">LittleFS</li><li class="chip">ESPAsyncWebServer</li><li class="chip">HTML / JS</li>
+        </ul>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/Link2004tw/esp32-epaper-display-reader">View source <span aria-hidden="true">↗</span></a>
+          <a class="btn" href="https://fadysidhom.vercel.app/projects/esp32-epaper-display-reader">Full write-up <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Demo ============ -->
+    <section aria-labelledby="demo-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Try the firmware UI</p>
+          <h2 id="demo-heading">A 250×122 screen and four buttons</h2>
+          <p class="muted">This is a browser mockup of the documented firmware, not the ESP32 itself: the
+            same four screens, layout constants and button state machine re-implemented in JavaScript.
+            Press a button for a short press, or hold it for at least 800&nbsp;ms for a long press (hold
+            <strong>RIGHT</strong> in a book to save a bookmark, hold <strong>DOWN</strong> in bookmarks
+            to delete one). Arrow keys work once the demo has focus.</p>
+        </div>
+
+        <div class="demo-card card" id="demoCard">
+          <div class="reader-layout">
+            <div class="device-col">
+              <div class="device" id="device" tabindex="0" role="group" aria-label="Simulated e-paper reader. Use the four buttons below or the arrow keys.">
+                <div class="device-top">
+                  <span class="device-brand">E-Reader</span>
+                  <span class="device-led" aria-hidden="true"></span>
+                </div>
+                <div class="screen-wrap" id="screenWrap">
+                  <div class="epaper" id="epaper" role="img" aria-label="E-paper screen: library list">
+                    <div class="ep-stage" id="epStage">
+                      <div class="ep-header"><span class="ep-title" id="epTitle">E-READER</span><span class="ep-right" id="epRight"></span></div>
+                      <div class="ep-body" id="epBody"></div>
+                      <div class="ep-footer" id="epFooter"></div>
+                      <div class="ep-battery" id="epBattery"></div>
+                      <div class="ep-flash" id="epFlash" aria-hidden="true"></div>
+                    </div>
+                  </div>
+                  <div class="ep-glass" aria-hidden="true"></div>
+                </div>
+                <p class="device-caption">2.13″ e-paper · 250 × 122 px · black / white</p>
+              </div>
+
+              <div class="dpad" role="group" aria-label="Device buttons">
+                <button type="button" class="dbtn dbtn-up" data-btn="up" aria-label="Up button">↑<small>UP</small></button>
+                <button type="button" class="dbtn dbtn-left" data-btn="left" aria-label="Left button">←<small>LEFT</small></button>
+                <button type="button" class="dbtn dbtn-down" data-btn="down" aria-label="Down button">↓<small>DOWN</small></button>
+                <button type="button" class="dbtn dbtn-right" data-btn="right" aria-label="Right button">→<small>RIGHT</small></button>
+              </div>
+              <p class="press-status" id="pressStatus" aria-hidden="true">Ready — short press, or hold ≥ 800 ms.</p>
+              <p class="sr-only" id="epLive" aria-live="polite"></p>
+            </div>
+
+            <aside class="reader-panel" aria-label="Device state and controls">
+              <div class="panel-block">
+                <h3>Buttons right now</h3>
+                <dl class="key-help" id="keyHelp"></dl>
+              </div>
+
+              <div class="panel-block">
+                <h3>Firmware state</h3>
+                <div class="stat-grid stat-grid-2">
+                  <div class="stat"><span class="k">Screen</span><span class="v" id="statScreen">Library</span></div>
+                  <div class="stat"><span class="k">Books</span><span class="v" id="statBooks">0</span></div>
+                  <div class="stat"><span class="k">Redraws</span><span class="v" id="statRedraws">0</span></div>
+                  <div class="stat"><span class="k">Skipped</span><span class="v" id="statSkipped">0</span></div>
+                </div>
+                <p class="panel-note muted small">“Skipped” counts presses where the visible state did not
+                  change: firmware's <code>needsRedraw()</code> leaves the e-paper alone, so no flash.
+                  Bookmarks: <strong id="statBookmarks">0</strong>.</p>
+              </div>
+
+              <div class="panel-block">
+                <label class="control-label" for="battery">Battery (simulated) <output id="batteryOut" for="battery">82%</output></label>
+                <input type="range" id="battery" min="0" max="100" step="1" value="82">
+                <p class="panel-note muted small">The real device samples a LiPo voltage divider on ADC32
+                  (2.7–4.2&nbsp;V → 0–100%) every 60&nbsp;s and shows the percentage in the reading footer.
+                  Here the slider stands in for that reading.</p>
+              </div>
+
+              <div class="panel-block">
+                <h3>Library &amp; display</h3>
+                <div class="panel-actions">
+                  <label class="btn btn-file" for="txtUpload">Add a .txt book</label>
+                  <input type="file" id="txtUpload" accept=".txt,text/plain" class="sr-only">
+                  <button type="button" class="btn" id="resetDemo">Reset demo</button>
+                </div>
+                <label class="check"><input type="checkbox" id="flashToggle" checked> Full-refresh flash</label>
+                <p class="panel-note muted small" id="uploadNote">Uploads stay in this browser (a real upload
+                  goes to LittleFS over the device's WiFi AP). Text files up to 200&nbsp;KB.</p>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+        <p class="disclaimer muted small">Honest labels: this is a <strong>UI mockup</strong> of the
+          firmware, not an emulator running the ESP32 binary. The sample books are original demo text
+          written for this page, not the files on the device. The battery percentage is simulated, and
+          the device's WiFi password is deliberately not shown here — see the repository README for the
+          build and access-point details.</p>
+      </div>
+    </section>
+
+    <!-- ============ Gallery ============ -->
+    <section aria-labelledby="gallery-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">The real device</p>
+          <h2 id="gallery-heading">Built, flashed and photographed</h2>
+          <p class="muted">Photos of the finished reader and the web interface served from LittleFS.</p>
+        </div>
+        <div class="gallery-grid">
+          <figure class="card figure-card figure-wide">
+            <img src="figures/final_product.jpg" alt="Finished ESP32 e-paper reader: a small white 2.13-inch e-paper screen showing the library list with 'new_moon' selected and the footer hint UP/DN:sel TOP:bkmk L:set R:open, wired to an ESP32 dev board with four tactile buttons" loading="lazy" width="1100" height="1100">
+            <figcaption><strong>The finished device.</strong> The e-paper shows the library list with a
+              selected book inverted, and the footer hint line the firmware draws on every list screen.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/home_page.png" alt="Web interface home page with an empty library and an upload card" loading="lazy" width="1918" height="913">
+            <figcaption><strong>Web UI — home.</strong> First run: the library is empty and the page points
+              at the upload card served from LittleFS.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/library_page.png" alt="Web interface library page listing books stored on the device, including 'book 2 - new moon'" loading="lazy" width="1918" height="913">
+            <figcaption><strong>Web UI — library.</strong> Books stored in LittleFS with upload, download,
+              rename and delete actions.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/bookmark_page.png" alt="Web interface bookmarks page showing its empty state" loading="lazy" width="1918" height="913">
+            <figcaption><strong>Web UI — bookmarks.</strong> The same <code>bookmarks.txt</code> the firmware
+              reads on the device, shown on the empty-state page.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/rename_page.png" alt="Web interface rename page with a form to rename a book on the device" loading="lazy" width="1918" height="913">
+            <figcaption><strong>Web UI — rename.</strong> Renaming a book calls the rename endpoint, which
+              renames the file and redraws the library screen.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/Schematic_kindle_no_sd.png" alt="Wiring schematic for the no-SD variant: ESP32 connected to the e-paper display over SPI, four buttons on GPIO 12, 13, 14 and 27, and a battery voltage divider on GPIO 32" loading="lazy" width="1169" height="827">
+            <figcaption><strong>Wiring — as built (no-SD variant).</strong> SPI e-paper, four buttons on
+              GPIO 12 / 13 / 14 / 27 with internal pull-ups, and an optional LiPo divider on GPIO 32.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ How it works ============ -->
+    <section aria-labelledby="how-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">How it works</p>
+          <h2 id="how-heading">Four ideas carry the firmware</h2>
+          <p class="muted">The repository holds one ~1,150-line Arduino sketch, the web UI HTML files and a
+            small PDF-to-text extractor.</p>
+        </div>
+        <div class="feature-grid">
+          <article class="card">
+            <h3>WiFi as the transfer channel</h3>
+            <p>The ESP32 runs a soft access point and an async web server. Upload, download, rename,
+              delete, library listing, progress and bookmarks are small JSON endpoints served from
+              LittleFS — the management UI is just HTML files flashed alongside the books. No cable or
+              card reader needed to add a book.</p>
+          </article>
+          <article class="card">
+            <h3>E-ink respected, not fought</h3>
+            <p>E-paper flashes when it refreshes, so a dirty-tracking check (<code>needsRedraw()</code>)
+              redraws only when screen, selection, page, book, dark mode or setting selection actually
+              changed. Drawing goes through GxEPD2's paged loop, and reading text is word-wrapped by
+              measured glyph width rather than a fixed character grid.</p>
+          </article>
+          <article class="card">
+            <h3>Flat files as the database</h3>
+            <p>Bookmarks, per-book progress and settings live in three tiny pipe-delimited text files —
+              <code>bookmarks.txt</code>, <code>progress.txt</code>, <code>settings.txt</code> — readable by
+              both the firmware and the web UI, inspectable in any text editor, with no schema to break.</p>
+          </article>
+          <article class="card">
+            <h3>Buttons that behave</h3>
+            <p>A polling state machine debounces each of the four buttons for 50&nbsp;ms and classifies a
+              release as a short press or a long press (held ≥ 800&nbsp;ms). Those eight events drive the
+              four-screen app — library, reading, bookmarks, settings — with scroll clamping and
+              seek-based page access (a <code>File::seek()</code> instead of reading from byte zero).</p>
+          </article>
+        </div>
+
+        <div class="takeaway card">
+          <h3>What is real and what is simulated here</h3>
+          <p>The screens, pagination (130 characters per page), button semantics, bookmark rules, dark
+            mode, and layout constants mirror the firmware. Uploaded books and saved state stay in your
+            browser's <code>localStorage</code>; nothing is sent anywhere. <strong>No quantitative
+            measurements</strong> (battery runtime, upload time, page-turn latency) were recorded for this
+            build — the firmware results are behaviours verified on the device, not benchmark numbers. An
+            Arabic text-shaping path was attempted and removed; the reader is English-first.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Sources ============ -->
+    <section aria-labelledby="sources-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Source</p>
+          <h2 id="sources-heading">Code, firmware and build notes</h2>
+        </div>
+        <div class="sources card">
+          <p class="muted">Parts list, pin table and Arduino/LittleFS flashing steps are in the repository
+            README. The gallery images above follow the project's own <code>images/</code> folder.</p>
+          <ul class="source-list">
+            <li><a href="https://github.com/Link2004tw/esp32-epaper-display-reader">Repository root</a> — firmware, web UI, extractor, schematics</li>
+            <li><a href="https://github.com/Link2004tw/esp32-epaper-display-reader/blob/main/epaper-reader-esp32.ino">epaper-reader-esp32.ino</a> — the complete Arduino sketch</li>
+            <li><a href="https://github.com/Link2004tw/esp32-epaper-display-reader/tree/main/data">data/</a> — web UI HTML files flashed to LittleFS</li>
+            <li><a href="https://github.com/Link2004tw/esp32-epaper-display-reader/tree/main/extractor_pipeline">extractor_pipeline/</a> — PDF → device-ready <code>.txt</code> tools</li>
+            <li><a href="https://github.com/Link2004tw/esp32-epaper-display-reader/blob/main/README.md">README.md</a> — features, parts, wiring and build steps</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>© Fady Sidhom · <a href="https://fadysidhom.vercel.app">fadysidhom.vercel.app</a></span>
+      <span><a href="https://github.com/Link2004tw/esp32-epaper-display-reader">Repository</a> · <a href="../../">All demos</a></span>
+    </div>
+  </footer>
+
+  <script src="demo.js" defer></script>
+</body>
+</html>
