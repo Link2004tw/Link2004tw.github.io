@@ -37,5 +37,8 @@ python3 -m http.server 8080
 
 - Only published vault notes (`publish: true`), public repo content and public
   media go here. No phone numbers or private fields.
+- `scripts/check-links.mjs` rejects phone-number, national-ID and private-key
+  patterns (plus any literals passed at run time via `FORBIDDEN_FIELDS`) —
+  never commit a literal private value.
 - Brand palette: background `#0B0F1E`, gradient `#7C5CFF` → `#3B82F6`.
 - No backend, no cookies, no third-party tracking; uploads stay in the browser.
