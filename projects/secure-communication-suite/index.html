@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Secure Communication Suite — Applied Cryptography, End to End</title>
+  <meta name="description" content="Interactive tour of a five-person cryptography project: key-store lifecycle rules, live WebCrypto PBKDF2-to-HKDF key derivation, and the TOFU handshake with tamper and replay rejection.">
+  <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="stylesheet" href="../../assets/base.css">
+  <link rel="stylesheet" href="demo.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../../">
+        <img src="../../assets/favicon.svg" alt="" width="32" height="32">
+        <span>Fady Sidhom <small>· project demos</small></span>
+      </a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="../../">All demos</a>
+        <a href="https://github.com/nadaserour/Secure-Communication-Suite">Repository</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow">Applied Cryptography · Security · Team project</p>
+        <h1>Secure Communication <span class="grad-text">Suite</span></h1>
+        <p class="lede">A working cryptography stack rather than a snippet: AES-256-EAX with fresh
+          nonces, RSA-2048 OAEP key wrapping and PSS signatures, PBKDF2 login with lockout and expiring
+          sessions, a passphrase-encrypted key store with rotation and revocation, an encrypted TCP
+          channel — and end-to-end encrypted direct messages with trust-on-first-use key pinning.</p>
+        <ul class="chips" aria-label="Stack">
+          <li class="chip">Python 3.14</li><li class="chip">PyCryptodome</li><li class="chip">Tkinter</li>
+          <li class="chip">TCP sockets</li><li class="chip">AES-256-EAX</li><li class="chip">RSA-2048 OAEP / PSS</li>
+          <li class="chip">PBKDF2</li><li class="chip">HKDF</li><li class="chip">SHA-256</li>
+        </ul>
+        <p class="team-line muted">Five-person CSE461 team project, Ain Shams University (Nov – Dec
+          2026). The repository lives on teammate Nada Medhat Serour's account; this page is built from
+          the public repository and is limited to Fady's commit-verified contributions.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/nadaserour/Secure-Communication-Suite">View source <span aria-hidden="true">↗</span></a>
+          <a class="btn" href="https://fadysidhom.vercel.app/projects/secure-communication-suite">Full write-up <span aria-hidden="true">↗</span></a>
+          <a class="btn" href="https://github.com/nadaserour/Secure-Communication-Suite/blob/main/report/report.pdf">Team report (PDF) <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Demo ============ -->
+    <section aria-labelledby="demo-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Try it</p>
+          <h2 id="demo-heading">Three pieces of the stack, made hands-on</h2>
+          <p class="muted">The key-store state machine, the two-stage key derivation and the handshake are
+            the parts that are easy to describe and hard to picture. Each tab either runs the real
+            cryptography in your browser where WebCrypto supports it, or steps through the rules from the
+            repository — every tab says which.</p>
+        </div>
+
+        <div class="demo-card card">
+          <div class="tabbar" role="tablist" aria-label="Project demos">
+            <button type="button" role="tab" class="tab-btn" id="tab-life" aria-controls="panel-life" aria-selected="true" tabindex="0" data-tab="life">1 · Key lifecycle</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-kdf" aria-controls="panel-kdf" aria-selected="false" tabindex="-1" data-tab="kdf">2 · Live key derivation</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-hs" aria-controls="panel-hs" aria-selected="false" tabindex="-1" data-tab="hs">3 · Handshake &amp; TOFU</button>
+          </div>
+
+          <!-- ===== 1. Key lifecycle ===== -->
+          <div class="tabpanel" role="tabpanel" id="panel-life" aria-labelledby="tab-life" tabindex="0">
+            <div class="panel-grid">
+              <div class="panel-main">
+                <div class="life-actions" role="group" aria-label="Key store operations">
+                  <button type="button" class="btn btn-primary" id="lifeSave">save_key()</button>
+                  <button type="button" class="btn" id="lifeRotate">rotate_key()</button>
+                  <button type="button" class="btn" id="lifeLoad">load_key()</button>
+                  <button type="button" class="btn" id="lifeLoadRotated">load_key(allow_rotated)</button>
+                  <button type="button" class="btn btn-danger" id="lifeRevoke">revoke_key()</button>
+                  <button type="button" class="btn btn-danger" id="lifeDelete">delete_key()</button>
+                </div>
+
+                <div class="control-row life-options">
+                  <label class="control-label" for="lifeReason">Reason</label>
+                  <input type="text" id="lifeReason" class="text-input" value="device compromised" maxlength="60" aria-label="Revocation reason">
+                  <label class="check"><input type="checkbox" id="lifeClock"> Simulate clock at Day 11 (past expiry)</label>
+                  <button type="button" class="btn btn-small" id="lifeTamper">Tamper index: owner → mallory</button>
+                </div>
+
+                <div class="outcome" id="lifeOutcome" role="status" aria-live="polite">Store empty — call <code>save_key()</code> to create <code>chat-session-key</code> v1.</div>
+                <p class="why small muted" id="lifeWhy">Simulation of the rules in <code>src/key_management/key_storage.py</code>. Key material is never displayed.</p>
+
+                <div class="record-head">
+                  <h3>Selected record</h3>
+                  <div class="seg" id="lifeVersionTabs" role="group" aria-label="Select key version"></div>
+                </div>
+                <div class="record-grid" id="lifeRecord"></div>
+
+                <div class="aad-strip">
+                  <p class="aad-title"><strong>EAX associated data</strong> — bound to every blob, so editing the index breaks decryption:</p>
+                  <div class="aad-groups">
+                    <div class="aad-group">
+                      <span class="aad-tag bound">bound</span>
+                      <span class="mono-chip">key_id</span><span class="mono-chip">owner</span><span class="mono-chip">key_type</span><span class="mono-chip">version</span><span class="mono-chip">created_at</span>
+                    </div>
+                    <div class="aad-group">
+                      <span class="aad-tag free">mutable · not bound</span>
+                      <span class="mono-chip">status</span><span class="mono-chip">expires_at</span>
+                    </div>
+                  </div>
+                  <p class="small muted">Rotation and revocation are <em>defined</em> as changing <code>status</code>, so it stays outside the AAD. Try the tamper button, then <code>load_key()</code>.</p>
+                </div>
+              </div>
+
+              <aside class="side-panel" aria-label="Key store on disk">
+                <div class="panel-block">
+                  <h3>Active listing</h3>
+                  <p class="small muted">What <code>list_keys(active_only=True)</code> returns right now:</p>
+                  <div id="lifeActive" class="active-list"><span class="muted small">(empty)</span></div>
+                </div>
+
+                <div class="panel-block">
+                  <h3>keystore.json <span class="h-tag">metadata index</span></h3>
+                  <p class="small muted" id="lifeIndexOwner">owner in index: <code>fady</code></p>
+                  <div class="table-scroll">
+                    <table class="mini-table" aria-label="Key index entries">
+                      <thead><tr><th>v</th><th>status</th><th>blob</th><th>fingerprint</th></tr></thead>
+                      <tbody id="lifeIndex"><tr><td colspan="4" class="muted">no entries</td></tr></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="panel-block">
+                  <h3>Blob files</h3>
+                  <div id="lifeBlobs" class="blob-files"><span class="muted small">(none)</span></div>
+                </div>
+
+                <div class="panel-block">
+                  <h3>audit.log <span class="h-tag">append-only</span></h3>
+                  <div id="lifeAudit" class="audit-log"><span class="muted small">(empty)</span></div>
+                </div>
+              </aside>
+            </div>
+
+            <p class="disclaimer muted small">Honest labels: this tab is a <strong>simulation</strong> of the
+              key-store rules — statuses, refusals, AAD binding, blob purging and audit events follow the
+              Python implementation, but no Python runs here. Fingerprints are real SHA-256 hashes of random
+              32-byte demo material generated in this browser; the material itself is never shown.</p>
+          </div>
+
+          <!-- ===== 2. Key derivation ===== -->
+          <div class="tabpanel" role="tabpanel" id="panel-kdf" aria-labelledby="tab-kdf" tabindex="0" hidden>
+            <div class="kdf-controls">
+              <div class="field">
+                <label for="kdfPass">Store passphrase</label>
+                <input type="text" id="kdfPass" class="text-input" value="demo-passphrase" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="field">
+                <label for="kdfIters">PBKDF2 iterations</label>
+                <select id="kdfIters" class="text-input">
+                  <option value="600000" selected>600,000 — project default (OWASP)</option>
+                  <option value="100000">100,000 — weaker, for exploring</option>
+                  <option value="10000">10,000 — weaker, for exploring</option>
+                  <option value="1000">1,000 — the code's minimum</option>
+                </select>
+              </div>
+              <div class="field field-wide">
+                <label for="kdfSalt">Store salt (16 bytes, hex) — <code>keystore.json</code> · <code>store_salt</code></label>
+                <div class="input-with-btn">
+                  <input type="text" id="kdfSalt" class="text-input mono-input" autocomplete="off" spellcheck="false">
+                  <button type="button" class="btn btn-small" id="kdfRegenSalt">New store salt</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="kdf-stage">
+              <div class="kdf-step">
+                <div class="kdf-step-head">
+                  <span class="step-num">1</span>
+                  <h3>PBKDF2-HMAC-SHA256 → master key</h3>
+                  <span class="badge badge-green">real WebCrypto</span>
+                </div>
+                <p class="small muted">Runs <strong>once per store</strong> at unlock:
+                  <code>PBKDF2(passphrase, store_salt, iterations, 32 bytes)</code>. The result stays in
+                  memory; it is never written to disk.</p>
+                <div class="stat-grid stat-grid-3">
+                  <div class="stat"><span class="k">PBKDF2 here</span><span class="v" id="kdfPbkdfMs">—</span></div>
+                  <div class="stat"><span class="k">Iterations</span><span class="v" id="kdfIterShown">600,000</span></div>
+                  <div class="stat"><span class="k">Master key</span><span class="v">32 B</span></div>
+                </div>
+                <div class="hex-label">master key (hex)</div>
+                <pre class="hex-block" id="kdfMaster" aria-live="polite">deriving…</pre>
+              </div>
+
+              <div class="kdf-arrow" aria-hidden="true">↓</div>
+
+              <div class="kdf-step">
+                <div class="kdf-step-head">
+                  <span class="step-num">2</span>
+                  <h3>HKDF-Expand-SHA256 → one key per blob</h3>
+                  <span class="badge badge-green">real WebCrypto HMAC</span>
+                </div>
+                <p class="small muted">Each blob has its own random 16-byte salt and its own info string.
+                  <code>blob_key = HMAC-SHA256(master, info ‖ 0x01)</code> where
+                  <code>info = "scs-keyblob-v1|&lt;key_id&gt;|&lt;version&gt;|" ‖ blob_salt</code> (raw bytes) —
+                  the exact formula of <code>_hkdf_expand</code> in <code>key_storage.py</code>.</p>
+                <div class="kdf-blobs" id="kdfBlobs"></div>
+                <div class="control-row">
+                  <button type="button" class="btn btn-small" id="kdfRegenBlobs">New blob salts</button>
+                  <span class="small muted">HKDF for all three blobs: <strong id="kdfHkdfUs">—</strong></span>
+                </div>
+              </div>
+
+              <div class="kdf-step kdf-step-note">
+                <h3>Where the browser demo stops</h3>
+                <p class="small muted">The blob container is
+                  <code>magic "SCSK1" │ salt_len │ salt │ nonce │ ciphertext_len │ ciphertext │ tag</code>
+                  sealed with <strong>AES-256-EAX</strong> + the AAD above (PyCryptodome). WebCrypto has no EAX
+                  mode, so this page derives the real keys and stops there — it does not claim to build or
+                  decrypt <code>.blob</code> files.</p>
+                <div class="container-strip" aria-label="Blob container layout">
+                  <span class="seg-c magic">SCSK1<small>5 B</small></span>
+                  <span class="seg-c">salt_len<small>1 B</small></span>
+                  <span class="seg-c">salt<small>16 B</small></span>
+                  <span class="seg-c">nonce<small>16 B</small></span>
+                  <span class="seg-c">ct_len<small>4 B</small></span>
+                  <span class="seg-c wide">ciphertext<small>32 B</small></span>
+                  <span class="seg-c tag">tag<small>16 B</small></span>
+                </div>
+                <p class="small muted">For a 32-byte key, a blob is 90 bytes. Change the passphrase or the store
+                  salt and every master key and blob key changes; change only a blob salt and only that
+                  blob's key changes.</p>
+              </div>
+            </div>
+
+            <p class="disclaimer muted small" id="kdfStatus" role="status" aria-live="polite">Preparing WebCrypto…</p>
+          </div>
+
+          <!-- ===== 3. Handshake & TOFU ===== -->
+          <div class="tabpanel" role="tabpanel" id="panel-hs" aria-labelledby="tab-hs" tabindex="0" hidden>
+            <div class="panel-grid">
+              <div class="panel-main">
+                <div class="hs-controls">
+                  <div class="control-row">
+                    <span class="control-label">Scenario</span>
+                    <div class="seg" id="hsScenarios" role="group" aria-label="Handshake scenario">
+                      <button type="button" class="seg-btn" data-scenario="first" aria-pressed="true">First connection (TOFU)</button>
+                      <button type="button" class="seg-btn" data-scenario="known" aria-pressed="false">Returning client</button>
+                      <button type="button" class="seg-btn" data-scenario="changed" aria-pressed="false">Server key changed</button>
+                    </div>
+                  </div>
+                  <div class="control-row">
+                    <button type="button" class="btn btn-primary" id="hsNext">Start handshake</button>
+                    <button type="button" class="btn" id="hsReset">Reset</button>
+                    <span class="small muted" id="hsStepCount">Step 0 / 7</span>
+                  </div>
+                </div>
+
+                <p class="hs-hint" id="hsHint" role="status" aria-live="polite">No connection yet. Pick a scenario and start the handshake.</p>
+
+                <ol class="wire-log" id="hsLog" aria-label="Wire log"></ol>
+
+                <div class="attack-panel" id="hsAttackPanel">
+                  <h3>Inject a fault <span class="h-tag">once the session is open</span></h3>
+                  <div class="control-row">
+                    <button type="button" class="btn btn-small btn-danger" id="hsAttackTamper" disabled>Tamper a frame</button>
+                    <button type="button" class="btn btn-small btn-danger" id="hsAttackReplay" disabled>Replay counter</button>
+                    <button type="button" class="btn btn-small btn-danger" id="hsAttackNonce" disabled>Wrong-nonce key_exchange</button>
+                  </div>
+                  <p class="small muted" id="hsAttackNote">Each fault is rejected the way the channel is written to
+                    reject it: verification failures close the connection and nothing is echoed back.</p>
+                </div>
+              </div>
+
+              <aside class="side-panel" aria-label="Handshake values">
+                <div class="panel-block">
+                  <h3>Live values <span class="h-tag" id="hsServerKeyState">generating key…</span></h3>
+                  <div class="kv-list">
+                    <div class="kv"><span class="k">Server key fingerprint</span><code class="v mono-wrap" id="hsServerFp">—</code></div>
+                    <div class="kv"><span class="k">Pinned fingerprint</span><code class="v mono-wrap" id="hsPinFp">no pin yet</code></div>
+                    <div class="kv"><span class="k">server_nonce</span><code class="v mono-wrap" id="hsNonce">—</code></div>
+                    <div class="kv"><span class="k">AES-256 session key</span><code class="v mono-wrap" id="hsSessionKey">not generated yet</code></div>
+                    <div class="kv"><span class="k">wrapped_key length</span><code class="v" id="hsWrappedLen">—</code></div>
+                    <div class="kv"><span class="k">Counters (sent / recv)</span><code class="v" id="hsCounters">0 / 0</code></div>
+                    <div class="kv"><span class="k">Connection</span><code class="v" id="hsConn">closed</code></div>
+                  </div>
+                </div>
+
+                <div class="panel-block">
+                  <h3>Pin file <code>data/known_server.pem</code></h3>
+                  <div class="pin-file" id="hsPinFile">(empty — no pin yet)</div>
+                  <p class="small muted">Written on first connect, compared byte-for-byte on later connects.
+                    On a mismatch the client refuses to continue and says who to tell — it does not silently
+                    replace the pin.</p>
+                </div>
+              </aside>
+            </div>
+
+            <p class="disclaimer muted small">Honest labels: <strong>real in your browser</strong> — the
+              RSA-2048 OAEP keypair (WebCrypto), SHA-256 key fingerprints over the PEM bytes, 32-byte
+              <code>server_nonce</code>, AES-256 session key, and RSA-OAEP-SHA256 wrapping of
+              <code>"SCS-SESSION-KEY\x01" ‖ nonce ‖ session_key</code>. <strong>Stepped illustration</strong> —
+              AES-EAX envelopes, RSA-PSS signatures and the server's accept/reject logic; the message names,
+              field layout, pin file and error rules follow <code>secure_channel.py</code>,
+              <code>key_exchange.py</code>, <code>message_handler.py</code> and <code>INTERFACES.md</code>.
+              Nothing is sent over a network.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ How it works ============ -->
+    <section aria-labelledby="how-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">How it works</p>
+          <h2 id="how-heading">Crypto that has to survive contact with a real system</h2>
+          <p class="muted">Every module was specified as signatures in <code>INTERFACES.md</code> before
+            implementation, so five people could build against one contract.</p>
+        </div>
+        <div class="feature-grid">
+          <article class="card">
+            <h3>Hybrid encryption everywhere</h3>
+            <p>Bulk data is sealed with AES-256-EAX using a fresh nonce per message; keys are wrapped with
+              RSA-2048 OAEP-SHA256; signatures are RSA-PSS over length-prefixed parts so field boundaries
+              cannot be shifted. When a sender's public key is known, a valid signature is <em>required</em> —
+              there is no downgrade path.</p>
+          </article>
+          <article class="card">
+            <h3>Derive once, encrypt many</h3>
+            <p>PBKDF2-HMAC-SHA256 (600,000 iterations) runs once per store to derive a master key; every blob
+              then gets its own salt and AES key via HKDF-Expand, so per-message key access costs
+              microseconds, not a KDF run. Metadata that must stay readable is bound to the ciphertext as
+              EAX associated data.</p>
+          </article>
+          <article class="card">
+            <h3>Fail-safe concurrency</h3>
+            <p>Crypto runs on producer/consumer worker threads with a two-phase shutdown (drain first, abort
+              second) and one rule: a tampered ciphertext, wrong key or garbage frame may raise an error but
+              must never terminate the worker. A single bad frame cannot stop the service.</p>
+          </article>
+          <article class="card">
+            <h3>Trust on first use, end to end</h3>
+            <p>The server's key is pinned on first connect and compared on later ones. Direct messages
+              between users are encrypted so the server itself only relays opaque envelopes; peer keys are
+              pinned confirm-on-first-use, and local chat history is AES-EAX at rest bound to the account
+              and peer through AAD.</p>
+          </article>
+        </div>
+
+        <div class="takeaway card">
+          <h3>What is real and what is simulated here</h3>
+          <p><strong>Real cryptography:</strong> tab 2 runs PBKDF2-HMAC-SHA256 and HKDF-Expand with
+            WebCrypto; tab 3 generates a real RSA-2048 keypair, hashes its PEM with SHA-256, generates real
+            nonces and a session key, and wraps the session payload with RSA-OAEP-SHA256.
+            <strong>Simulated or stepped:</strong> the key-store state machine (tab 1), the AES-EAX envelope
+            and PSS accept/reject logic (tab 3). No data leaves your browser.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Results ============ -->
+    <section aria-labelledby="results-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Results</p>
+          <h2 id="results-heading">Measured, including the parts that did not speed up</h2>
+          <p class="muted">All figures are from the project's own measured docs
+            (<code>docs/report-member5.md</code>, <code>docs/design-1-threading.md</code>); the README notes
+            some measurements were taken on different machines and are indicative.</p>
+        </div>
+
+        <div class="stat-grid stat-grid-4 results-stats">
+          <div class="stat"><span class="k">Test suite</span><span class="v">249 tests · 0 failures</span><span class="stat-sub">re-verified on pinned Python 3.14.10</span></div>
+          <div class="stat"><span class="k">Pipeline throughput</span><span class="v">~2,618 msg/s</span><span class="stat-sub">4 producers × 250 messages, 0 lost</span></div>
+          <div class="stat"><span class="k">Free-threaded pipeline</span><span class="v">1.43× serial</span><span class="stat-sub">vs 0.56× on GIL builds (3.14.6 free-threaded)</span></div>
+          <div class="stat"><span class="k">Commit history</span><span class="v">32 of 46 commits</span><span class="stat-sub">Fady's key store, pipeline, E2EE, tests, docs</span></div>
+        </div>
+
+        <div class="results-grid">
+          <div class="card">
+            <h3>Throughput under concurrent producers</h3>
+            <p class="small muted">Every message encrypted and decrypted through the two-worker pipeline; no
+              message lost, duplicated or reordered in any run.</p>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead><tr><th>Producers × messages</th><th>Sent</th><th>Received</th><th>Lost / dup</th><th>Throughput</th></tr></thead>
+                <tbody>
+                  <tr><td>1 × 250</td><td>250</td><td>250</td><td>0</td><td>2,635 msg/s</td></tr>
+                  <tr><td>2 × 250</td><td>500</td><td>500</td><td>0</td><td>2,614 msg/s</td></tr>
+                  <tr><td>4 × 250</td><td>1,000</td><td>1,000</td><td>0</td><td>2,618 msg/s</td></tr>
+                  <tr><td>8 × 250</td><td>2,000</td><td>2,000</td><td>0</td><td>2,699 msg/s</td></tr>
+                  <tr><td>16 × 250</td><td>4,000</td><td>4,000</td><td>0</td><td>2,636 msg/s</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="small muted">Median over five runs of the 8 × 250 case: 2,846 msg/s (range 2,812–2,930).
+              The flat curve is the design working as intended: one worker per direction preserves total
+              ordering and the per-direction replay counter, while adding encryption workers bought only
+              1.03×–1.08× across all builds.</p>
+          </div>
+
+          <div class="card">
+            <h3>Pipeline vs. serial crypto, by interpreter</h3>
+            <p class="small muted">Same pipeline, same ordering guarantee; <strong>1.0×</strong> means the
+              pipeline costs exactly what serial encryption + decryption would.</p>
+            <ul class="ratio-chart" aria-label="Pipeline throughput relative to serial crypto">
+              <li>
+                <div class="ratio-top"><span>Python 3.12.13 · GIL on</span><strong>0.57×</strong></div>
+                <div class="ratio-track"><i style="width:39.9%"></i><span class="ratio-marker" style="left:69.9%" aria-hidden="true"></span></div>
+                <span class="ratio-sub">3,316 msg/s pipeline</span>
+              </li>
+              <li>
+                <div class="ratio-top"><span>Python 3.14.10 · GIL on</span><strong>0.56×</strong></div>
+                <div class="ratio-track"><i style="width:39.2%"></i><span class="ratio-marker" style="left:69.9%" aria-hidden="true"></span></div>
+                <span class="ratio-sub">2,634 msg/s pipeline</span>
+              </li>
+              <li class="winner">
+                <div class="ratio-top"><span>Python 3.14.6 · free-threaded</span><strong>1.43×</strong></div>
+                <div class="ratio-track"><i style="width:100%"></i><span class="ratio-marker" style="left:69.9%" aria-hidden="true"></span></div>
+                <span class="ratio-sub">7,325 msg/s — encryption and decryption genuinely overlap</span>
+              </li>
+            </ul>
+            <p class="small muted">Tick marks show the 1.0× serial baseline. On GIL builds the pipeline runs at
+              about 0.56× of serial; removing the GIL lifts the same code to 1.43× with total ordering
+              unchanged — the ceiling was the runtime, not the design.</p>
+          </div>
+        </div>
+
+        <figure class="card figure-card rsa-figure">
+          <img src="figures/m2_costs.png" alt="Horizontal bar chart on a log scale titled 'RSA-2048 operation costs: the private-key asymmetry': keypair generation 229 ms, OAEP unwrap 13.2 ms, PSS sign 13.1 ms, OAEP wrap 0.2 ms, PSS verify 0.19 ms" loading="lazy" width="2125" height="899">
+          <figcaption><strong>RSA-2048 operation costs (project report figure).</strong> Private-key
+            operations cost ~13 ms while public-key operations cost ~0.2 ms and keypair generation 229 ms —
+            the asymmetry that shapes the design: RSA wraps keys, AES-EAX carries the data.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- ============ Team & what I built ============ -->
+    <section aria-labelledby="team-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Team &amp; contribution</p>
+          <h2 id="team-heading">Five people, one interface contract</h2>
+          <p class="muted">The repository is on Nada Medhat Serour's account and the team agreed to feature
+            it. Below, "What I built" is limited to what Fady's 32 of 46 commits show, so everything can be
+            checked against the public history.</p>
+        </div>
+        <div class="team-grid">
+          <div class="card">
+            <h3>The team and their lanes</h3>
+            <ul class="team-list">
+              <li><strong>Nada Medhat Serour</strong> — secure TCP channel, login/sessions, hybrid message format, <code>INTERFACES.md</code>, GUI</li>
+              <li><strong>Sara</strong> — AES and key generation</li>
+              <li><strong>Renad</strong> — RSA and key exchange</li>
+              <li><strong>Omar</strong> — SHA-256 and password hashing</li>
+              <li><strong>Fady (Member 5)</strong> — key storage, threaded workers, E2EE layer, chat history, tests, measurement and docs</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>What I built <span class="h-tag">commit-verified · 32 of 46 commits</span></h3>
+            <ul class="team-list">
+              <li><strong>Encrypted key store</strong> (<code>key_storage.py</code>) — passphrase encryption, rotation, expiry, revocation, derive-once/encrypt-many KDF, metadata bound as AAD, atomic writes, append-only audit log</li>
+              <li><strong>Concurrent crypto pipeline</strong> (<code>secure_sender.py</code>, <code>secure_receiver.py</code>, <code>pipeline_client.py</code>) — producer/consumer workers, two-phase shutdown, "one bad frame never stops the service", wired into the live TCP channel</li>
+              <li><strong>E2EE messaging layer</strong> — encrypted direct messages in the clients, confirm-on-first-use peer-key pinning, server RSA key persisted in the encrypted store across restarts, authenticated users directory</li>
+              <li><strong>Local chat history</strong> (<code>chat_history.py</code>) — AES-EAX at rest bound to account and peer via AAD, atomic writes</li>
+              <li><strong>Test suites and measurements</strong> — AES, RSA, hashing and key-management tests (team suite totals 249), the threading and key-storage design docs, Python 3.14 re-measurements and all six report figures</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Gallery ============ -->
+    <section aria-labelledby="gallery-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">The project's own diagrams</p>
+          <h2 id="gallery-heading">Architecture, lifecycle and handshake</h2>
+          <p class="muted">Figures from the team's report source in <code>report/figs/</code>.</p>
+        </div>
+        <div class="gallery-grid">
+          <figure class="card figure-card figure-wide">
+            <img src="figures/architecture.png" alt="Threaded pipeline diagram: producers feed plaintext_queue, an EncryptionWorker encrypts into ciphertext_queue, a DecryptionWorker decrypts into decrypted_queue for the consumer; errors go to error_queue; SecureSender and SecureReceiver own the workers" loading="lazy" width="1568" height="410">
+            <figcaption><strong>Pipeline architecture.</strong> Producer threads feed plaintext_queue;
+              an owned EncryptionWorker and DecryptionWorker move items through ciphertext_queue to the
+              consumer, with failures routed to error_queue instead of killing a worker.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/lifecycle.png" alt="Key lifecycle state diagram: save_key leads to ACTIVE; rotate_key leads to ROTATED; revoke_key leads to REVOKED; delete_key from ACTIVE, ROTATED or REVOKED leads to the end state" loading="lazy" width="850" height="1158">
+            <figcaption><strong>Key lifecycle.</strong> save_key → ACTIVE; rotate_key → ROTATED (material
+              kept for historical messages); revoke_key → REVOKED (material purged, tombstone kept);
+              delete_key from any status.</figcaption>
+          </figure>
+          <figure class="card figure-card">
+            <img src="figures/m4-handshake.png" alt="Sequence diagram between SecureClient and SecureServer: hello, server_hello with RSA public key, key_exchange with the session key wrapped with OAEP, then loops of encrypted requests with counters and signed encrypted replies, then logout with close=true" loading="lazy" width="1514" height="1398">
+            <figcaption><strong>Handshake and session frames.</strong> The server's RSA public key arrives
+              in <code>server_hello</code>, the client pins it (TOFU) and wraps a session key with OAEP; every
+              later frame carries a counter, timestamp and EAX tag bound to the handshake nonce.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Sources ============ -->
+    <section aria-labelledby="sources-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Source</p>
+          <h2 id="sources-heading">Code, design docs and report</h2>
+        </div>
+        <div class="sources card">
+          <p class="muted">Setup (Python 3.14 + PyCryptodome 4.7.0), the demo walkthrough, server/client
+            commands and the test instructions are in the repository README. The interface contract lives in
+            <code>INTERFACES.md</code>.</p>
+          <ul class="source-list">
+            <li><a href="https://github.com/nadaserour/Secure-Communication-Suite">Repository root</a> — full project, commit history and tests</li>
+            <li><a href="https://github.com/nadaserour/Secure-Communication-Suite/blob/main/INTERFACES.md">INTERFACES.md</a> — the interface contract all five members built against</li>
+            <li><a href="https://github.com/nadaserour/Secure-Communication-Suite/blob/main/src/key_management/key_storage.py">src/key_management/key_storage.py</a> — encrypted key store with rotation, revocation and audit log</li>
+            <li><a href="https://github.com/nadaserour/Secure-Communication-Suite/blob/main/src/key_management/key_exchange.py">src/key_management/key_exchange.py</a> — RSA-OAEP wrapping with the handshake nonce inside the payload</li>
+            <li><a href="https://github.com/nadaserour/Secure-Communication-Suite/blob/main/src/communication/secure_channel.py">src/communication/secure_channel.py</a> — TCP client/server, TOFU pinning, sessions and E2EE relay</li>
+            <li><a href="https://github.com/nadaserour/Secure-Communication-Suite/blob/main/src/communication/message_handler.py">src/communication/message_handler.py</a> — hybrid envelope format, AAD header binding, counters and signatures</li>
+            <li><a href="https://github.com/nadaserour/Secure-Communication-Suite/blob/main/src/communication/secure_sender.py">src/communication/secure_sender.py</a> — producer/consumer encryption worker and two-phase shutdown</li>
+            <li><a href="https://github.com/nadaserour/Secure-Communication-Suite/blob/main/src/storage/chat_history.py">src/storage/chat_history.py</a> — local chat history encrypted at rest</li>
+            <li><a href="https://github.com/nadaserour/Secure-Communication-Suite/blob/main/docs/design-2-key-storage.md">docs/design-2-key-storage.md</a> and <a href="https://github.com/nadaserour/Secure-Communication-Suite/blob/main/docs/design-1-threading.md">docs/design-1-threading.md</a> — design decisions and measurements</li>
+            <li><a href="https://github.com/nadaserour/Secure-Communication-Suite/blob/main/docs/report-member5.md">docs/report-member5.md</a> — concurrent communication and key storage report</li>
+            <li><a href="https://github.com/nadaserour/Secure-Communication-Suite/blob/main/report/report.pdf">report/report.pdf</a> — full team report</li>
+            <li><a href="https://github.com/nadaserour/Secure-Communication-Suite/tree/main/report/figs">report/figs/</a> — Mermaid sources and rendered figure files</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>© Fady Sidhom · <a href="https://fadysidhom.vercel.app">fadysidhom.vercel.app</a></span>
+      <span><a href="https://github.com/nadaserour/Secure-Communication-Suite">Repository</a> · <a href="../../">All demos</a></span>
+    </div>
+  </footer>
+
+  <script src="demo.js" defer></script>
+</body>
+</html>
