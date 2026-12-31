@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Histogram Equalization, Parallelized — live demo &amp; real benchmarks</title>
+  <meta name="description" content="Run grayscale histogram equalization live in the browser, then explore the project's real OpenMP and MPI benchmark data across worker counts.">
+  <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="stylesheet" href="../../assets/base.css">
+  <link rel="stylesheet" href="demo.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../../">
+        <img src="../../assets/favicon.svg" alt="" width="32" height="32">
+        <span>Fady Sidhom <small>· project demos</small></span>
+      </a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="../../">All demos</a>
+        <a href="https://github.com/Link2004tw/parallel-histogram-equalization">Repository</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow">HPC · MPI · OpenMP · C/C++</p>
+        <h1>Histogram Equalization, Parallelized</h1>
+        <p class="lede">Grayscale histogram equalization implemented three ways — sequential C/C++,
+          OpenMP, and MPI — then benchmarked head-to-head on the same machine and the same image set,
+          with verified byte-identical outputs. The point was never “parallel is faster”; it was
+          measuring <em>where</em> parallelism pays and where it does not.</p>
+        <ul class="chips" aria-label="Stack">
+          <li class="chip">C</li><li class="chip">C++</li><li class="chip">MPI</li>
+          <li class="chip">OpenMP</li><li class="chip">MS-MPI</li><li class="chip">CMake</li>
+        </ul>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/Link2004tw/parallel-histogram-equalization">View source <span aria-hidden="true">↗</span></a>
+          <a class="btn" href="https://fadysidhom.vercel.app/projects/parallel-histogram-equalization">Full write-up <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Live equalization ============ -->
+    <section aria-labelledby="eq-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Live demo</p>
+          <h2 id="eq-heading">Equalize an image in your browser</h2>
+          <p class="muted">Pick an image from the project's own <code>Data/Input</code> set, or upload
+            your own. The equalization runs live in JavaScript with the same grayscale formula
+            <code>(R+G+B)/3</code> and the same integer LUT as the C/C++ implementations — single-threaded,
+            no WASM. Uploads stay in your browser.</p>
+        </div>
+
+        <div class="demo-card card">
+          <div class="toolbar">
+            <div class="seg" role="group" aria-label="Sample image" id="sampleButtons">
+              <button type="button" class="seg-btn" data-sample="moon" aria-pressed="false">moon</button>
+              <button type="button" class="seg-btn" data-sample="clock_motion" aria-pressed="false">clock_motion</button>
+              <button type="button" class="seg-btn" data-sample="camera" aria-pressed="false">camera</button>
+              <button type="button" class="seg-btn" data-sample="coins" aria-pressed="false">coins</button>
+              <button type="button" class="seg-btn" data-sample="page" aria-pressed="false">page</button>
+            </div>
+            <label class="btn btn-upload">
+              Upload image
+              <input type="file" id="fileInput" accept="image/*">
+            </label>
+          </div>
+
+          <div class="compare" id="compare" style="--split: 50%">
+            <canvas id="beforeCanvas" aria-label="Input image converted to grayscale"></canvas>
+            <canvas id="afterCanvas" class="after" aria-label="Equalized image"></canvas>
+            <span class="tag tag-before">Input grayscale</span>
+            <span class="tag tag-after">Equalized</span>
+            <span class="divider" aria-hidden="true"></span>
+          </div>
+
+          <div class="wipe-row">
+            <label for="wipe">Wipe</label>
+            <input type="range" id="wipe" min="0" max="100" value="50">
+            <span class="muted small">drag the image too</span>
+          </div>
+
+          <ul class="chips eq-stats" id="eqStats" aria-live="polite"></ul>
+
+          <div class="charts">
+            <div class="chart-box">
+              <div class="chart-head">
+                <h3>Histogram</h3>
+                <span class="legend">
+                  <span><i class="swatch swatch-before"></i>before</span>
+                  <span><i class="swatch swatch-after"></i>after</span>
+                </span>
+              </div>
+              <canvas id="histChart" class="chart" height="190" aria-label="Histogram before and after equalization"></canvas>
+            </div>
+            <div class="chart-box">
+              <div class="chart-head">
+                <h3>Transfer function (LUT)</h3>
+                <span class="legend">
+                  <span><i class="swatch swatch-lut"></i>LUT</span>
+                  <span><i class="swatch swatch-dash"></i>identity</span>
+                </span>
+              </div>
+              <canvas id="lutChart" class="chart" height="190" aria-label="Lookup table mapping input gray level to output gray level"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <p class="disclaimer muted small">Re-implementation of the documented algorithm for demonstration.
+          The original sequential, OpenMP and MPI implementations live in the
+          <a href="https://github.com/Link2004tw/parallel-histogram-equalization">repository</a>.</p>
+      </div>
+    </section>
+
+    <!-- ============ Real benchmark data ============ -->
+    <section aria-labelledby="bench-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Measured data</p>
+          <h2 id="bench-heading">Where parallelism actually paid</h2>
+          <p class="muted">Measured on an 11th Gen Intel Core i7-11800H (8 cores / 16 threads), compute
+            time only. Sequential and OpenMP are the mean of 20 runs after a warm-up; MPI is the slowest
+            process's mean over 200 runs (communication included). Every number below is from the
+            project's report — nothing is re-run on this page.</p>
+        </div>
+
+        <div class="demo-card card">
+          <div class="bench-controls">
+            <div class="control-row">
+              <span class="control-label">Image</span>
+              <div class="seg" role="group" aria-label="Benchmark image" id="benchImages">
+                <button type="button" class="seg-btn" data-bench-image="moon" aria-pressed="true">moon</button>
+                <button type="button" class="seg-btn" data-bench-image="clock_motion" aria-pressed="false">clock_motion</button>
+                <button type="button" class="seg-btn" data-bench-image="camera" aria-pressed="false">camera</button>
+                <button type="button" class="seg-btn" data-bench-image="coins" aria-pressed="false">coins</button>
+                <button type="button" class="seg-btn" data-bench-image="page" aria-pressed="false">page</button>
+                <button type="button" class="seg-btn" data-bench-image="test" aria-pressed="false">test</button>
+              </div>
+            </div>
+            <div class="control-row">
+              <span class="control-label">Metric</span>
+              <div class="seg" role="group" aria-label="Benchmark metric" id="benchMetrics">
+                <button type="button" class="seg-btn" data-metric="time" aria-pressed="true">Time (ms)</button>
+                <button type="button" class="seg-btn" data-metric="speedup" aria-pressed="false">Speedup</button>
+                <button type="button" class="seg-btn" data-metric="efficiency" aria-pressed="false">Efficiency</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="chart-wrap">
+            <canvas id="benchChart" class="chart chart-bench" height="280" aria-label="Benchmark chart by worker count"></canvas>
+            <div class="chart-tip" id="benchTip" role="status"></div>
+          </div>
+          <div class="legend legend-bench">
+            <span><i class="swatch swatch-omp"></i>OpenMP (threads)</span>
+            <span><i class="swatch swatch-mpi"></i>MPI (processes)</span>
+            <span class="muted small">hover the chart for exact values</span>
+          </div>
+
+          <div class="stat-grid" id="benchStats"></div>
+
+          <details class="bench-details">
+            <summary>Selected image · full measured table</summary>
+            <div class="table-wrap">
+              <table id="benchTable">
+                <caption class="sr-only">Measured compute times in milliseconds by worker count</caption>
+                <thead>
+                  <tr><th scope="col">Workers</th><th scope="col">OpenMP (ms)</th><th scope="col">MPI (ms)</th></tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="muted small">Outputs were verified byte-identical across all three implementations
+              (<code>--compare</code>, max pixel difference 0 on PNG inputs).</p>
+          </details>
+        </div>
+
+        <div class="takeaway card">
+          <h3>The honest headline</h3>
+          <p>On these image sizes the sequential baseline is about 0.2–0.25 ms for a 512×512 image — so tiny
+            that the parallel region and barriers cost as much as the compute. OpenMP gains at most
+            <strong>1.07×</strong>; MPI reaches <strong>1.58×–2.05×</strong> on the smaller images at
+            2–8 processes, with efficiency dropping past that (and <strong>2.84×</strong> on the largest
+            image, <code>test</code>, at 8 processes). On small images, parallelization is not worth it,
+            and the measurements show exactly where that flips.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Prefix-sum stepper ============ -->
+    <section aria-labelledby="prefix-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">The interesting part</p>
+          <h2 id="prefix-heading">A cumulative sum, split across workers</h2>
+          <p class="muted">The histogram parallelizes trivially with local counts and a merge. The CDF needs
+            a global prefix — both parallel versions solve it by giving each worker a block of bins.
+            This stepper uses the real histogram of the image loaded above.</p>
+        </div>
+
+        <div class="demo-card card prefix">
+          <div class="prefix-head">
+            <div class="seg" role="group" aria-label="Number of workers" id="prefixWorkers">
+              <button type="button" class="seg-btn" data-workers="2" aria-pressed="true">2 workers</button>
+              <button type="button" class="seg-btn" data-workers="4" aria-pressed="false">4 workers</button>
+              <button type="button" class="seg-btn" data-workers="8" aria-pressed="false">8 workers</button>
+            </div>
+            <span class="step-count" id="prefixStepCount">Step 1 of 4</span>
+          </div>
+
+          <div class="prefix-viz" id="prefixViz"></div>
+          <p class="step-line" id="prefixText"></p>
+
+          <div class="prefix-nav">
+            <button type="button" class="btn" id="prefixPrev">← Previous</button>
+            <button type="button" class="btn btn-primary" id="prefixNext">Next step →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ How it works ============ -->
+    <section aria-labelledby="how-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">How it works</p>
+          <h2 id="how-heading">One algorithm, three honest implementations</h2>
+        </div>
+        <div class="feature-grid">
+          <article class="card">
+            <h3>Verified equal before timing</h3>
+            <p>All three versions use the same grayscale conversion and the same LUT formula, and their
+              outputs are verified pixel-identical (<code>--compare</code>, checksums) — so timing
+              differences measure the parallelization, not implementation drift.</p>
+          </article>
+          <article class="card">
+            <h3>Measurement that resists self-deception</h3>
+            <p>Warm-up runs before timing; 20 repetitions for sequential and OpenMP, 200 for MPI
+              reporting the slowest rank; compute-only timings with I/O excluded; every result
+              machine-readable for a shared harness.</p>
+          </article>
+          <article class="card">
+            <h3>What was built</h3>
+            <p>The sequential baseline (written twice on purpose: C and C++), the OpenMP version with
+              per-thread private histograms and a critical-section merge, the MPI version using
+              Scatterv/Gatherv, Allreduce and Exscan, the benchmark harness, unit tests and the LaTeX report.</p>
+          </article>
+          <article class="card">
+            <h3>Results</h3>
+            <p>Unit tests cover the brief's worked example and edge cases; the MPI version launches 1,
+              2, 4, 8 and 16 processes from one command (<code>MPI_Comm_split</code>), with idle ranks
+              sleeping on an <code>MPI_Ibarrier</code> so they never pollute the measurement.</p>
+          </article>
+        </div>
+
+        <div class="sources card">
+          <h3>Setup &amp; source</h3>
+          <p class="muted">Visual Studio with the C++ workload, Microsoft MPI and Python 3 are required to
+            build and run the benchmark harness on Windows (<code>scripts\run_all_benchmarks.bat</code>).</p>
+          <ul class="source-list">
+            <li><a href="https://github.com/Link2004tw/parallel-histogram-equalization">Repository root</a> — all three implementations and the harness</li>
+            <li><a href="https://github.com/Link2004tw/parallel-histogram-equalization/blob/main/sequential/README.md">sequential/README.md</a> — algorithm, worked example, unit tests</li>
+            <li><a href="https://github.com/Link2004tw/parallel-histogram-equalization/blob/main/mpi/README.md">mpi/README.md</a> — scatter/gather and prefix-sum design</li>
+            <li><a href="https://github.com/Link2004tw/parallel-histogram-equalization/blob/main/report/report.pdf">report/report.pdf</a> — full write-up and all benchmark tables</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>© Fady Sidhom · <a href="https://fadysidhom.vercel.app">fadysidhom.vercel.app</a></span>
+      <span><a href="https://github.com/Link2004tw/parallel-histogram-equalization">Repository</a> · <a href="../../">All demos</a></span>
+    </div>
+  </footer>
+
+  <script src="demo.js" defer></script>
+</body>
+</html>
