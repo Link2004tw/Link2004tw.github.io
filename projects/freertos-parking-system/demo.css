@@ -120,3 +120,48 @@ code { font: .9em/1 var(--mono); background: rgba(255, 255, 255, .07); padding: 
   .sim { padding: 14px; }
   .controls .btn { flex: 1 1 auto; }
 }
+
+/* ---- v2: trace timeline, priority lab, auto speed ------------------- */
+
+.controls .speed { display: inline-flex; align-items: center; gap: 8px;
+  font-size: 12px; color: var(--muted); }
+.controls .speed input[type="range"] { width: 110px; accent-color: #7C5CFF; }
+.controls .speed span { white-space: nowrap; }
+
+.trace-box { margin-top: 16px; border-top: 1px solid rgba(255,255,255,.08); padding-top: 12px; }
+.trace-box h3 { font-size: 13px; margin: 0 0 2px; }
+#trace { width: 100%; height: auto; display: block; border-radius: 10px;
+  background: rgba(255,255,255,.025); border: 1px solid rgba(255,255,255,.07); }
+#trace .lane-label { font: 10px var(--mono); fill: #6F7B9C; }
+#trace .gridline { stroke: rgba(255,255,255,.05); }
+#trace .span-bar { opacity: .85; }
+#trace .pt { stroke-width: 1.5; }
+#trace .spots-step { fill: none; stroke: #60A5FA; stroke-width: 2; }
+#trace .spots-zero { fill: #F87171; font: 9px var(--mono); }
+
+/* priority lab */
+.lab-section { margin-top: 8px; }
+.lab .lab-grid { display: grid; grid-template-columns: 300px 1fr; gap: 22px; align-items: start; }
+.lab-col-title { margin: 0 0 8px; font-size: 13px; }
+#prioList { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+#prioList li { display: flex; align-items: center; gap: 10px; padding: 7px 10px;
+  border: 1px solid rgba(255,255,255,.09); border-radius: 9px; background: rgba(255,255,255,.03); }
+#prioList .prio-rank { font: 700 11px var(--mono); color: #0B0F1E; width: 22px; height: 22px;
+  border-radius: 7px; display: grid; place-items: center; background: #6F7B9C; }
+#prioList li.prio-top .prio-rank { background: #7C5CFF; }
+#prioList li.prio-inverted { border-color: rgba(248,113,113,.55); background: rgba(248,113,113,.07); }
+#prioList .prio-name { flex: 1; font: 11.5px var(--mono); letter-spacing: .04em; }
+#prioList .prio-hint { font-size: 10px; color: var(--muted); }
+#prioList button { width: 26px; height: 26px; border-radius: 7px; border: 1px solid rgba(255,255,255,.14);
+  background: rgba(255,255,255,.05); color: var(--muted); cursor: pointer; font-size: 12px; line-height: 1; }
+#prioList button:hover { color: #fff; border-color: rgba(255,255,255,.3); }
+#prioList button:focus-visible { outline: 2px solid #7C5CFF; outline-offset: 2px; }
+#prioList button[disabled] { opacity: .3; cursor: default; }
+.lab-verdict { font-size: 14px; padding: 10px 12px; border-radius: 10px; margin: 0 0 10px; }
+.lab-verdict.ok { color: #A7F3D0; background: rgba(52,211,153,.08); border: 1px solid rgba(52,211,153,.25); }
+.lab-verdict.warn { color: #FCA5A5; background: rgba(248,113,113,.08); border: 1px solid rgba(248,113,113,.3); }
+
+@media (max-width: 800px) {
+  .lab .lab-grid { grid-template-columns: 1fr; }
+  .controls .speed input[type="range"] { width: 90px; }
+}

@@ -23,12 +23,15 @@
   const btnExit = $('btn-exit');
   const btnReset = $('btn-reset');
   const autoTraffic = $('autoTraffic');
+  const autoSpeed = $('autoSpeed');
+  const autoSpeedLabel = $('autoSpeedLabel');
   const fsmItems = Array.from(document.querySelectorAll('.fsm li'));
 
   // ---- state ------------------------------------------------------------
   let spots = TOTAL_SPOTS;
   let gateState = 'IDLE_CLOSED';
   let gateBusy = false;       // simulates the gate mutex held by one task
+  let gateTask = null;         // 'ENTRY' | 'EXIT' — task owning the gate cycle
   let gateDir = null;         // 'opening' | 'closing' | null
   let gateResolve = null;
   let gatePaused = false;
@@ -37,6 +40,15 @@
   let obstacleTimer = null;
   let autoTimer = null;
   let clockStart = performance.now();
+
+  // ---- v2 state: trace timeline + priority lab ---------------------------
+  const TRACE_WINDOW_S = 30;
+  const tracePoints = [];   // {task, t}
+  const traceSpans = [];    // {task, t0, t1|null}
+  const spotsHistory = [];  // {t, count}
+  const DOC_PRIO = ['SAFETY', 'ENTRY', 'EXIT', 'DISPLAY']; // documented order, highest first
+  let priorities = DOC_PRIO.slice();
+  let queuedObstacle = null; // t of an obstacle waiting behind a higher-prio gate task
 
   // ---- slots ------------------------------------------------------------
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -132,6 +144,52 @@
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  // ---- v2 helpers: trace recording ----------------------------------------
+  const nowS = () => (performance.now() - clockStart) / 1000;
+
+  function tracePoint(task) {
+    tracePoints.push({ task, t: nowS() });
+    if (tracePoints.length > 400) tracePoints.splice(0, tracePoints.length - 400);
+  }
+
+  function traceSpanStart(task) {
+    traceSpans.push({ task, t0: nowS(), t1: null });
+  }
+
+  function traceSpanEnd(task) {
+    for (let i = traceSpans.length - 1; i >= 0; i--) {
+      if (traceSpans[i].task === task && traceSpans[i].t1 === null) {
+        traceSpans[i].t1 = nowS();
+        return;
+      }
+    }
+  }
+
+  function traceSpots() {
+    spotsHistory.push({ t: nowS(), count: spots });
+    if (spotsHistory.length > 600) spotsHistory.shift();
+  }
+
+  function prioRank(task) { return priorities.indexOf(task); }
+
+  function safetyCanPreempt() {
+    if (gateTask === null) return true;
+    return prioRank('SAFETY') < prioRank(gateTask);
+  }
+
+  function flushQueuedObstacle() {
+    if (!queuedObstacle) return;
+    const waited = (nowS() - queuedObstacle.t).toFixed(1);
+    const owner = queuedObstacle.task || 'gate';
+    queuedObstacle = null;
+    traceSpanEnd('SAFETY');
+    tracePoint('SAFETY');
+    log('SAFETY', 'queued obstacle handled late — it waited ' + waited +
+      's while the ' + owner + ' cycle finished (what-if)');
+    log('DISPLAY', 'design lesson: with safety above the gate tasks, this stop is instant');
+    announce('Obstacle handled late in the what-if order. Restore the documented priorities.');
+  }
+
   // ---- gate animation ---------------------------------------------------
   function moveGate(direction) {
     return new Promise((resolve) => {
@@ -182,8 +240,12 @@
     }
 
     gateBusy = true;
+    gateTask = 'ENTRY';
+    traceSpanStart('ENTRY');
     spots -= 1;
     renderSpots();
+    traceSpots();
+    tracePoint('ENTRY');
     log('ENTRY', 'xSemaphoreTake succeeded — ' + spots + ' free spot' + (spots === 1 ? '' : 's') + ' left');
     log('ENTRY', 'gate: IDLE_CLOSED → OPENING');
 
@@ -203,6 +265,10 @@
 
     carPlace(520, 0);
     gateBusy = false;
+    gateTask = null;
+    traceSpanEnd('ENTRY');
+    flushQueuedObstacle();
+    tracePoint('DISPLAY');
     log('DISPLAY', 'gate IDLE_CLOSED — free spots: ' + spots);
     announce('Gate idle closed. ' + spots + ' free spots.');
   }
@@ -220,6 +286,8 @@
     }
 
     gateBusy = true;
+    gateTask = 'EXIT';
+    traceSpanStart('EXIT');
     log('EXIT', 'gate: IDLE_CLOSED → OPENING');
     await moveGate('opening');
     if (myRun !== runId) return;
@@ -232,12 +300,18 @@
 
     spots += 1;
     renderSpots();
+    traceSpots();
+    tracePoint('EXIT');
     log('EXIT', 'xSemaphoreGive — ' + spots + ' free spot' + (spots === 1 ? '' : 's') + ' left');
     log('EXIT', 'gate: IDLE_OPEN → CLOSING');
     await moveGate('closing');
     if (myRun !== runId) return;
 
     gateBusy = false;
+    gateTask = null;
+    traceSpanEnd('EXIT');
+    flushQueuedObstacle();
+    tracePoint('DISPLAY');
     log('DISPLAY', 'gate IDLE_CLOSED — free spots: ' + spots);
     announce('Gate idle closed. ' + spots + ' free spots.');
   }
@@ -248,6 +322,7 @@
     obstacleTimer = setTimeout(() => {
       if (myRun !== runId || !gateDir || !gatePaused) return;
       gatePaused = false;
+      traceSpanEnd('SAFETY');
       setGateState(gateDir === 'opening' ? 'OPENING' : 'CLOSING');
       log('SAFETY', 'obstacle cleared — interrupted cycle resumes');
     }, reducedMotion ? 500 : 1600);
@@ -255,9 +330,10 @@
 
   function obstaclePress() {
     log('ISR', 'SW1 pressed — safety semaphore given');
+    tracePoint('ISR');
     flash(ledGreen, 'led-on-green');
 
-    if (!gateDir) {
+    if (!gateDir && !gateBusy) {
       log('SAFETY', 'gate is not moving — nothing to stop');
       return;
     }
@@ -268,14 +344,39 @@
       return;
     }
 
+    // Priority lab: with safety ranked below the task that owns the gate
+    // cycle, the safety task cannot preempt — its event queues instead.
+    if (gateDir && !safetyCanPreempt()) {
+      queuedObstacle = { t: nowS(), task: gateTask };
+      traceSpanStart('SAFETY');
+      log('SAFETY', 'priority below ' + gateTask + ' — obstacle event QUEUED (what-if order)');
+      announce('Obstacle queued behind ' + gateTask + ' — the documented order prevents this.');
+      return;
+    }
+
+    if (!gateDir) {
+      log('SAFETY', 'gate is not moving — nothing to stop');
+      return;
+    }
+
     gatePaused = true;
     setGateState('STOPPED_OBSTACLE');
+    traceSpanStart('SAFETY');
     log('SAFETY', 'gate stopped while ' + gateDir.toUpperCase() + ' → STOPPED_OBSTACLE');
     announce('Safety stop. Gate held in stopped obstacle state.');
     scheduleResume(myRun);
   }
 
   // ---- auto traffic -----------------------------------------------------
+  function autoIntervalMs() {
+    const s = parseFloat(autoSpeed.value);
+    return Math.max(600, s * 1000);
+  }
+
+  function refreshSpeedLabel() {
+    autoSpeedLabel.textContent = parseFloat(autoSpeed.value).toFixed(1) + ' s / event';
+  }
+
   function toggleAuto() {
     clearInterval(autoTimer);
     autoTimer = null;
@@ -286,7 +387,7 @@
       else if (spots === TOTAL_SPOTS) entryCycle(runId);
       else if (Math.random() < 0.62) entryCycle(runId);
       else exitCycle(runId);
-    }, reducedMotion ? 1400 : 2600);
+    }, autoIntervalMs());
   }
 
   // ---- reset ------------------------------------------------------------
@@ -315,11 +416,166 @@
     renderSpots();
     clockStart = performance.now();
     logEl.textContent = '';
+    tracePoints.length = 0;
+    traceSpans.length = 0;
+    spotsHistory.length = 0;
+    queuedObstacle = null;
+    setDocumentedPriorities(true);
 
     setGateState('IDLE_CLOSED');
     log('DISPLAY', 'system reset — 5 free spots, gate IDLE_CLOSED');
     announce('Simulator reset. Gate idle closed. 5 free spots.');
   }
+
+  // ---- v2: priority lab UI -----------------------------------------------
+  const prioListEl = $('prioList');
+  const prioResetBtn = $('prioReset');
+  const labVerdict = $('labVerdict');
+  const PRIO_HINT = { SAFETY: 'obstacle stop', ENTRY: 'gate cycle', EXIT: 'gate cycle', DISPLAY: 'log view' };
+
+  function labVerdictFor() {
+    const entryRank = prioRank('ENTRY'), exitRank = prioRank('EXIT'), safetyRank = prioRank('SAFETY');
+    if (safetyRank < entryRank && safetyRank < exitRank) {
+      return { cls: 'ok',
+        text: 'Documented order: safety preempts a moving gate instantly.' };
+    }
+    const below = [entryRank, exitRank].filter((r) => r < safetyRank).length;
+    return { cls: 'warn',
+      text: 'Safety sits below ' + below + ' gate task' + (below === 1 ? '' : 's') +
+        ' in this what-if order — obstacle events will queue behind a moving gate. ' +
+        'Press Obstacle while the gate moves to watch the stop arrive too late.' };
+  }
+
+  function renderPriorities() {
+    prioListEl.textContent = '';
+    priorities.forEach((task, i) => {
+      const li = document.createElement('li');
+      li.dataset.task = task;
+      if (i === 0) li.classList.add('prio-top');
+      if (task === 'SAFETY' && i > Math.min(prioRank('ENTRY'), prioRank('EXIT'))) li.classList.add('prio-inverted');
+
+      const rank = document.createElement('span');
+      rank.className = 'prio-rank';
+      rank.textContent = String(i + 1);
+
+      const name = document.createElement('span');
+      name.className = 'prio-name';
+      name.textContent = task;
+
+      const hint = document.createElement('span');
+      hint.className = 'prio-hint';
+      hint.textContent = PRIO_HINT[task];
+
+      const up = document.createElement('button');
+      up.type = 'button';
+      up.textContent = '↑';
+      up.setAttribute('aria-label', 'Raise ' + task + ' priority');
+      up.disabled = i === 0;
+      up.addEventListener('click', () => movePriority(i, -1));
+
+      const down = document.createElement('button');
+      down.type = 'button';
+      down.textContent = '↓';
+      down.setAttribute('aria-label', 'Lower ' + task + ' priority');
+      down.disabled = i === priorities.length - 1;
+      down.addEventListener('click', () => movePriority(i, 1));
+
+      li.append(rank, name, hint, up, down);
+      prioListEl.append(li);
+    });
+    const v = labVerdictFor();
+    labVerdict.className = 'lab-verdict ' + v.cls;
+    labVerdict.textContent = v.text;
+  }
+
+  function movePriority(index, delta) {
+    const j = index + delta;
+    if (j < 0 || j >= priorities.length) return;
+    const tmp = priorities[index];
+    priorities[index] = priorities[j];
+    priorities[j] = tmp;
+    // If the restored order lets safety preempt again and nothing owns the
+    // gate, service a queued obstacle immediately; otherwise the cycle-end
+    // flush handles it.
+    if (queuedObstacle && !gateBusy && safetyCanPreempt()) flushQueuedObstacle();
+    renderPriorities();
+    log('DISPLAY', 'priority order changed (what-if): ' + priorities.join(' > '));
+  }
+
+  function setDocumentedPriorities(silent) {
+    priorities = DOC_PRIO.slice();
+    renderPriorities();
+    if (!silent) log('DISPLAY', 'documented priority order restored: SAFETY > ENTRY > EXIT > DISPLAY');
+  }
+
+  prioResetBtn.addEventListener('click', () => {
+    setDocumentedPriorities(false);
+    if (queuedObstacle && !gateBusy) flushQueuedObstacle();
+  });
+
+  // ---- v2: trace renderer -------------------------------------------------
+  const traceEl = $('trace');
+  const LANE_Y = { ISR: 10, SAFETY: 40, ENTRY: 66, EXIT: 92, DISPLAY: 118 };
+  const LANE_COLORS = { ISR: '#FBBF24', SAFETY: '#F87171', ENTRY: '#7C5CFF', EXIT: '#3B82F6', DISPLAY: '#34D399' };
+  const TRACE_X0 = 70, TRACE_X1 = 812, SPOTS_BASE_Y = 160;
+
+  function xFor(t, tNow) {
+    return TRACE_X0 + ((t - (tNow - TRACE_WINDOW_S)) / TRACE_WINDOW_S) * (TRACE_X1 - TRACE_X0);
+  }
+
+  function renderTrace() {
+    const tNow = nowS();
+    const parts = [];
+    parts.push('<defs></defs>');
+
+    for (const [task, y] of Object.entries(LANE_Y)) {
+      parts.push('<text class="lane-label" x="6" y="' + (y + 3) + '">' + task + '</text>');
+      parts.push('<line class="gridline" x1="' + TRACE_X0 + '" y1="' + y + '" x2="' + TRACE_X1 + '" y2="' + y + '"/>');
+    }
+    parts.push('<text class="lane-label" x="6" y="' + (SPOTS_BASE_Y - 2) + '">SPOTS</text>');
+
+    for (const s of traceSpans) {
+      const x0 = Math.max(TRACE_X0, xFor(s.t0, tNow));
+      const x1 = Math.min(TRACE_X1, s.t1 === null ? xFor(tNow, tNow) : xFor(s.t1, tNow));
+      if (x1 <= TRACE_X0 || x0 >= TRACE_X1) continue;
+      const y = LANE_Y[s.task];
+      parts.push('<rect class="span-bar" x="' + x0.toFixed(1) + '" y="' + (y - 3) +
+        '" width="' + Math.max(2, x1 - x0).toFixed(1) + '" height="6" rx="3" fill="' + LANE_COLORS[s.task] + '" opacity="0.55"/>');
+    }
+
+    for (const p of tracePoints) {
+      if (p.t < tNow - TRACE_WINDOW_S) continue;
+      const x = xFor(p.t, tNow);
+      parts.push('<line class="pt" x1="' + x.toFixed(1) + '" y1="' + (LANE_Y[p.task] - 7) +
+        '" x2="' + x.toFixed(1) + '" y2="' + (LANE_Y[p.task] + 7) + '" stroke="' + LANE_COLORS[p.task] + '"/>');
+    }
+
+    if (spotsHistory.length >= 1) {
+      let d = '';
+      let prev = null;
+      for (const h of spotsHistory) {
+        if (h.t < tNow - TRACE_WINDOW_S) { prev = h; continue; }
+        const x = xFor(h.t, tNow);
+        const y = SPOTS_BASE_Y - (h.count / TOTAL_SPOTS) * 26;
+        if (d === '') d = 'M' + x.toFixed(1) + ' ' + y.toFixed(1);
+        else {
+          if (prev) d += ' L' + x.toFixed(1) + ' ' + (SPOTS_BASE_Y - (prev.count / TOTAL_SPOTS) * 26).toFixed(1);
+          d += ' L' + x.toFixed(1) + ' ' + y.toFixed(1);
+        }
+        prev = h;
+      }
+      if (d) parts.push('<path class="spots-step" d="' + d + '"/>');
+      const last = spotsHistory[spotsHistory.length - 1];
+      if (last && last.t >= tNow - TRACE_WINDOW_S && last.count === 0) {
+        parts.push('<text class="spots-zero" x="' + (TRACE_X1 - 58) + '" y="' + (SPOTS_BASE_Y - 36) + '">LOT FULL</text>');
+      }
+    }
+
+    parts.push('<line class="gridline" x1="' + xFor(tNow - TRACE_WINDOW_S + 0.001, tNow) +
+      '" y1="4" x2="' + xFor(tNow - TRACE_WINDOW_S + 0.001, tNow) + '" y2="' + SPOTS_BASE_Y + '"/>');
+    traceEl.innerHTML = parts.join('');
+  }
+  setInterval(renderTrace, 400);
 
   // ---- wiring -----------------------------------------------------------
   btnArrive.addEventListener('click', () => entryCycle(runId));
@@ -327,8 +583,13 @@
   btnObstacle.addEventListener('click', obstaclePress);
   btnReset.addEventListener('click', reset);
   autoTraffic.addEventListener('change', toggleAuto);
+  autoSpeed.addEventListener('input', () => { refreshSpeedLabel(); toggleAuto(); });
+  autoSpeed.addEventListener('change', () => { refreshSpeedLabel(); toggleAuto(); });
 
   renderSpots();
   setGateState('IDLE_CLOSED');
+  traceSpots();
+  renderPriorities();
+  refreshSpeedLabel();
   log('DISPLAY', 'boot: 5 free spots, gate IDLE_CLOSED');
 })();
