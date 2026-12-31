@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- MASTER LOGO: Link2004tw brand — LINK stack + seven-segment 626 (linktw626) -->
+  <!-- Palette: bg #0B0F1E · gradient #7C5CFF -> #3B82F6 -->
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="256" y1="36" x2="256" y2="478">
+      <stop offset="0" stop-color="#7C5CFF"/>
+      <stop offset="1" stop-color="#3B82F6"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="512" height="512" fill="#0B0F1E"/>
+
+  <!-- letters: L I N K stacked -->
+  <g stroke="url(#g)" stroke-width="13" fill="none" stroke-linecap="square" filter="url(#glow)">
+    <path d="M196 36 V106 H316"/>
+    <path d="M256 130 V200"/>
+    <path d="M196 294 V224 L316 294 V224"/>
+    <path d="M196 318 V388 M196 353 L316 318 M196 353 L316 388"/>
+  </g>
+
+  <!-- connector traces -->
+  <g stroke="url(#g)" stroke-width="4" fill="none">
+    <path d="M256 106 V130"/>
+    <path d="M256 200 V224"/>
+    <path d="M256 294 V318"/>
+    <path d="M256 388 V416"/>
+    <path d="M316 106 H386"/>
+    <path d="M316 388 H386"/>
+    <path d="M256 165 H120"/>
+    <path d="M196 259 H120"/>
+  </g>
+
+  <!-- nodes -->
+  <g fill="url(#g)" filter="url(#glow)">
+    <circle cx="256" cy="118" r="6"/>
+    <circle cx="256" cy="212" r="6"/>
+    <circle cx="256" cy="306" r="6"/>
+    <circle cx="256" cy="402" r="5"/>
+    <circle cx="392" cy="106" r="6"/>
+    <circle cx="392" cy="388" r="6"/>
+    <circle cx="114" cy="165" r="6"/>
+    <circle cx="114" cy="259" r="6"/>
+  </g>
+
+  <!-- 626 in seven-segment digits -->
+  <g stroke="url(#g)" stroke-width="7" fill="none" filter="url(#glow)">
+    <path d="M193 422 H219 M193 474 H219 M193 422 V474 M219 448 V474 M193 448 H219"/>
+    <path d="M243 422 H269 M243 474 H269 M269 422 V448 M243 448 V474 M243 448 H269"/>
+    <path d="M293 422 H319 M293 474 H319 M293 422 V474 M319 448 V474 M293 448 H319"/>
+  </g>
+</svg>

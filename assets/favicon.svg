@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- FAVICON VARIANT: LINK stack only, thick strokes, no glow/traces/digits.
+       Small sizes (16-48px) lose the circuit detail; this keeps the mark readable. -->
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="256" y1="26" x2="256" y2="398">
+      <stop offset="0" stop-color="#7C5CFF"/>
+      <stop offset="1" stop-color="#3B82F6"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" fill="#0B0F1E"/>
+
+  <g stroke="url(#g)" stroke-width="26" fill="none" stroke-linecap="square">
+    <path d="M196 36 V106 H316"/>
+    <path d="M256 130 V200"/>
+    <path d="M196 294 V224 L316 294 V224"/>
+    <path d="M196 318 V388 M196 353 L316 318 M196 353 L316 388"/>
+  </g>
+</svg>

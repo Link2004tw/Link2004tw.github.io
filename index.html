@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Project demos — Fady Sidhom</title>
+  <meta name="description" content="Interactive browser demos of Fady Sidhom's projects: real algorithms where the browser can run them, clearly labelled simulations where it cannot.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="stylesheet" href="assets/base.css">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="./">
+        <img src="assets/favicon.svg" alt="" width="32" height="32">
+        <span>Fady Sidhom <small>· project demos</small></span>
+      </a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="https://fadysidhom.vercel.app">Portfolio</a>
+        <a href="https://github.com/Link2004tw">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow">Project demos</p>
+        <h1>Play with the projects, <span class="grad-text">not just read about them.</span></h1>
+        <p class="lede">Each page below explains what a project does and lets you try it in the browser.
+          Where a demo is a re-implementation or a simulation, the page says so plainly.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="live-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="live-heading">Live demos</h2>
+        </div>
+        <div class="project-grid">
+          <a class="project-card" href="projects/freertos-parking-system/">
+            <div class="project-card-top">
+              <span class="badge badge-green">Interactive</span>
+              <span class="chip">Embedded · FreeRTOS</span>
+            </div>
+            <h3>FreeRTOS Parking System</h3>
+            <p>Drive a single-barrier parking garage from the LaunchPad's two buttons: a counting
+              semaphore counts five free spots, a mutex-guarded state machine moves the gate, and
+              an obstacle press stops it mid-cycle.</p>
+            <ul class="chips" aria-label="Stack">
+              <li class="chip">C</li><li class="chip">FreeRTOS</li><li class="chip">TM4C123</li>
+            </ul>
+            <span class="card-link">Open the parking simulator <span aria-hidden="true">→</span></span>
+          </a>
+        </div>
+
+        <div class="more card">
+          <h2>More demos are on the way</h2>
+          <p class="muted">The other project pages are being built one at a time. In the meantime, the full
+            write-ups, figures and results live on the portfolio.</p>
+          <a class="btn btn-primary" href="https://fadysidhom.vercel.app/projects">Read the project write-ups</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>© Fady Sidhom · <a href="https://fadysidhom.vercel.app">fadysidhom.vercel.app</a></span>
+      <span><a href="https://github.com/Link2004tw/Link2004tw.github.io">Source of this site</a></span>
+    </div>
+  </footer>
+</body>
+</html>
