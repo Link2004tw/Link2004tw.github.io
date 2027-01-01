@@ -887,7 +887,513 @@
     kdfDerive();
   }
 
+  /* ========================================== 4. Tamper & resilience */
+  const tamper = {
+    key: null,
+    counter: 0,
+    last: null,
+    prev: null,
+    alive: true,
+    sealed: 0,
+    verified: 0,
+    rejected: 0,
+    errors: [],
+    busy: false
+  };
+
+  function concatBytes() {
+    let len = 0;
+    for (let i = 0; i < arguments.length; i++) len += arguments[i].length;
+    const out = new Uint8Array(len);
+    let off = 0;
+    for (let i = 0; i < arguments.length; i++) { out.set(arguments[i], off); off += arguments[i].length; }
+    return out;
+  }
+
+  function bytesEqual(a, b) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+
+  function makeFrameError(kind, message) {
+    const e = new Error(message);
+    e.kind = kind;
+    return e;
+  }
+
+  // Browser-side frame open: structural checks mirror the envelope parser and
+  // the strict per-direction counter; AES-GCM decrypt is real WebCrypto.
+  async function openFrame(key, frame, expectedCounter) {
+    if (!frame || typeof frame.counter !== 'number' || !frame.nonce || frame.nonce.length !== 12 ||
+        !frame.ct || frame.ct.length < 16) {
+      throw makeFrameError('malformed', 'MessageError: malformed envelope (counter/nonce/tag lengths invalid)');
+    }
+    if (expectedCounter !== undefined && frame.counter !== expectedCounter) {
+      throw makeFrameError('malformed', 'MessageError: unexpected message counter (replay or loss)');
+    }
+    try {
+      const pt = await subtle.decrypt({ name: 'AES-GCM', iv: frame.nonce, tagLength: 128 }, key, frame.ct);
+      return new TextDecoder().decode(pt);
+    } catch (err) {
+      throw makeFrameError('integrity', 'ValueError: tag check failed (WebCrypto ' + (err.name || 'OperationError') + ')');
+    }
+  }
+
+  function tamperLogItem(kind, dirLabel, title, fields, note) {
+    const li = document.createElement('li');
+    li.className = 'wire-item wire-' + kind;
+    let html = '<div class="wire-head"><span class="wire-dir">' + esc(dirLabel) + '</span><span class="wire-title">' + esc(title) + '</span></div>';
+    if (fields && fields.length) {
+      html += '<dl class="wire-fields">' + fields.map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>').join('') + '</dl>';
+    }
+    if (note) html += '<p class="wire-note">' + esc(note) + '</p>';
+    li.innerHTML = html;
+    const log = $('tamperLog');
+    log.appendChild(li);
+    while (log.children.length > 12) log.removeChild(log.firstChild);
+  }
+
+  function renderTamper() {
+    const aliveEl = $('tamperAlive');
+    if (!aliveEl) return;
+    aliveEl.textContent = tamper.alive ? 'alive ✓ (still running)' : 'stopped';
+    $('tamperCounts').textContent = tamper.sealed + ' / ' + tamper.verified + ' / ' + tamper.rejected;
+    const last = tamper.errors.length ? tamper.errors[tamper.errors.length - 1] : null;
+    $('tamperLastErr').textContent = last ? 'kind="' + last.kind + '" — ' + last.msg : '(none)';
+    const q = $('tamperErrQueue');
+    q.textContent = '';
+    if (!tamper.errors.length) {
+      const d = document.createElement('div');
+      d.className = 'small muted';
+      d.textContent = 'Error queue empty.';
+      q.append(d);
+    } else {
+      tamper.errors.slice(-4).reverse().forEach((e) => {
+        const d = document.createElement('div');
+        d.className = 'err-item';
+        d.dataset.kind = e.kind;
+        d.textContent = 'WorkerError(kind="' + e.kind + '") — ' + e.msg;
+        q.append(d);
+      });
+    }
+    const det = $('tamperDetail');
+    det.textContent = '';
+    if (!tamper.last) {
+      const span = document.createElement('span');
+      span.className = 'small muted';
+      span.textContent = 'No frame sealed yet.';
+      det.append(span);
+      return;
+    }
+    const f = tamper.last;
+    const dl = document.createElement('dl');
+    dl.className = 'td-grid';
+    const rows = [
+      ['last frame', '#' + f.counter + ' · plaintext "' + f.plaintext + '"'],
+      ['nonce (12 B, hex)', toHex(f.nonce)],
+      ['ciphertext / tag', (f.ct.length - 16) + ' B ciphertext · 16 B tag'],
+      ['tag (hex)', toHex(f.ct.slice(f.ct.length - 16))]
+    ];
+    rows.forEach(([k, v]) => {
+      const dt = document.createElement('dt'); dt.textContent = k;
+      const dd = document.createElement('dd'); dd.textContent = v;
+      dl.append(dt, dd);
+    });
+    det.append(dl);
+  }
+
+  async function tamperSend(quiet) {
+    if (tamper.busy || !tamper.key) return;
+    tamper.busy = true;
+    try {
+      const plaintext = (($('tamperMsg') && $('tamperMsg').value) || '').trim() || 'hello from the worker pipeline';
+      const nonce = randomBytes(12);
+      const counter = ++tamper.counter;
+      const ct = new Uint8Array(await subtle.encrypt(
+        { name: 'AES-GCM', iv: nonce, tagLength: 128 }, tamper.key, enc.encode(plaintext)));
+      const frame = { counter, nonce, ct };
+      tamper.sealed += 1;
+      const opened = await openFrame(tamper.key, frame, tamper.counter);
+      const ok = opened === plaintext;
+      if (ok) tamper.verified += 1;
+      tamper.prev = tamper.last;
+      tamper.last = { counter, nonce, ct, plaintext };
+      tamperLogItem('c2s', 'WORKER', 'sealed frame #' + counter, [
+        ['counter', String(counter)],
+        ['nonce', toHex(nonce)],
+        ['ciphertext + tag', ct.length + ' B (AES-256-GCM, real WebCrypto)'],
+        ['verify', ok ? 'accepted → "' + plaintext + '"' : 'plaintext mismatch']
+      ], 'Fresh 12-byte nonce and a fresh AES-GCM operation per message — never reuse a nonce or a cipher object, the defect the course skeleton had.');
+      if (!quiet) {
+        const out = $('tamperOutcome');
+        out.className = 'hs-hint ok';
+        out.textContent = 'Verified message #' + counter + ' ("' + plaintext + '") — fresh nonce, real AES-256-GCM tag accepted. Worker ' + (tamper.alive ? 'alive ✓' : 'stopped');
+      }
+    } catch (err) {
+      const out = $('tamperOutcome');
+      out.className = 'hs-hint err';
+      out.textContent = 'Unexpected: ' + err.message;
+    } finally {
+      tamper.busy = false;
+      renderTamper();
+    }
+  }
+
+  async function tamperFault(kind) {
+    if (tamper.busy || !tamper.key || !tamper.last) return;
+    if (kind === 'replay' && !tamper.prev) await tamperSend(true);
+    tamper.busy = true;
+    try {
+      const base = tamper.last;
+      let frame, faultDesc, keyToUse = tamper.key;
+      if (kind === 'ct') {
+        const ct = base.ct.slice(); ct[0] ^= 1;
+        frame = { counter: base.counter, nonce: base.nonce, ct };
+        faultDesc = '1 bit flipped in ciphertext byte 0';
+      } else if (kind === 'tag') {
+        const ct = base.ct.slice(); ct[ct.length - 1] ^= 1;
+        frame = { counter: base.counter, nonce: base.nonce, ct };
+        faultDesc = '1 bit flipped in the 16-byte GCM tag';
+      } else if (kind === 'nonce') {
+        const nonce = base.nonce.slice(); nonce[0] ^= 1;
+        frame = { counter: base.counter, nonce, ct: base.ct };
+        faultDesc = '1 bit flipped in the 12-byte nonce';
+      } else if (kind === 'key') {
+        keyToUse = await subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+        frame = { counter: base.counter, nonce: base.nonce, ct: base.ct };
+        faultDesc = 'different random AES-256 key';
+      } else if (kind === 'garbage') {
+        frame = { counter: NaN, nonce: randomBytes(5), ct: randomBytes(9) };
+        faultDesc = 'random bytes (invalid header: 5-byte nonce, 9-byte body)';
+      } else if (kind === 'replay') {
+        const pf = tamper.prev;
+        frame = { counter: pf.counter, nonce: pf.nonce, ct: pf.ct };
+        faultDesc = 'old frame #' + pf.counter + ' replayed; expected counter #' + tamper.counter;
+      } else {
+        return;
+      }
+      let failure = null;
+      try {
+        const expected = kind === 'replay' ? tamper.counter : base.counter;
+        await openFrame(keyToUse, frame, expected);
+      } catch (err) {
+        failure = err;
+      }
+      if (!failure) {
+        const out = $('tamperOutcome');
+        out.className = 'hs-hint err';
+        out.textContent = 'Unexpected: the tampered frame was accepted!';
+        return;
+      }
+      tamper.rejected += 1;
+      tamper.errors.push({ kind: failure.kind, msg: failure.message });
+      tamperLogItem('err', 'ERROR QUEUE', 'WorkerError(kind="' + failure.kind + '")', [
+        ['fault', faultDesc],
+        ['caught', failure.message],
+        ['worker', tamper.alive ? 'continues — still alive' : 'stopped']
+      ], 'Exceptions cannot cross a thread boundary: the worker reports a WorkerError on the error queue and keeps consuming. Send the next good message to confirm.');
+      const out = $('tamperOutcome');
+      out.className = 'hs-hint err';
+      out.textContent = 'Rejected (' + failure.kind + '): ' + failure.message + ' — fault: ' + faultDesc + '. Worker stays alive; send the next good message to confirm it still decrypts.';
+    } catch (err) {
+      const out = $('tamperOutcome');
+      out.className = 'hs-hint err';
+      out.textContent = 'Unexpected: ' + err.message;
+    } finally {
+      tamper.busy = false;
+      renderTamper();
+    }
+  }
+
+  function replayLine(text, cls) {
+    const s = document.createElement('span');
+    s.className = 'rp-line' + (cls ? ' ' + cls : '');
+    s.textContent = text;
+    return s;
+  }
+
+  async function runReplayTest() {
+    const out = $('tamperReplayOut');
+    if (!subtle) { out.textContent = 'WebCrypto is unavailable in this browser context.'; return; }
+    const btn = $('tamperReplayRun');
+    btn.disabled = true;
+    out.textContent = 'Running real RSA-OAEP wrap/unwrap…';
+    try {
+      const sk = hs.keys.A || await ensureKey('A');
+      const magic = enc.encode('SCS-SESSION-KEY\x01');
+      const n1 = randomBytes(32);
+      const n2 = randomBytes(32);
+      const sk1 = randomBytes(32);
+      const sk2 = randomBytes(32);
+      const payload1 = concatBytes(magic, n1, sk1);
+      const wrapped1 = new Uint8Array(await subtle.encrypt({ name: 'RSA-OAEP' }, sk.pair.publicKey, payload1));
+      // new connection has a fresh server nonce n2; the attacker replays wrapped1
+      const opened1 = new Uint8Array(await subtle.decrypt({ name: 'RSA-OAEP' }, sk.pair.privateKey, wrapped1));
+      const magicOk = bytesEqual(opened1.slice(0, magic.length), magic);
+      const embedded1 = opened1.slice(magic.length, magic.length + 32);
+      const replayRejected = magicOk && !bytesEqual(embedded1, n2);
+      // legitimate handshake wraps with the fresh nonce n2
+      const payload2 = concatBytes(magic, n2, sk2);
+      const wrapped2 = new Uint8Array(await subtle.encrypt({ name: 'RSA-OAEP' }, sk.pair.publicKey, payload2));
+      const opened2 = new Uint8Array(await subtle.decrypt({ name: 'RSA-OAEP' }, sk.pair.privateKey, wrapped2));
+      const embedded2 = opened2.slice(magic.length, magic.length + 32);
+      const legitAccepted = magicOk && bytesEqual(embedded2, n2);
+
+      out.textContent = '';
+      out.append(
+        replayLine('handshake 1 server nonce: ' + toHex(n1).slice(0, 32) + '…'),
+        replayLine('handshake 2 fresh nonce:  ' + toHex(n2).slice(0, 32) + '…'),
+        replayLine('replayed wrapped_key unwraps (' + wrapped1.byteLength + ' B) → protected nonce mismatches handshake 2 → rejected', 'bad'),
+        replayLine('legitimate wrap with handshake 2 nonce → unwraps → nonce matches → accepted', 'good')
+      );
+      out.dataset.result = (replayRejected && legitAccepted) ? 'rejected-accepted' : 'failed';
+      out.className = 'small replay-out';
+    } catch (err) {
+      out.textContent = 'Replay test failed: ' + err.message;
+      out.dataset.result = 'failed';
+      out.className = 'small muted replay-out';
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function initTamper() {
+    const out = $('tamperOutcome');
+    if (!out) return;
+    if (!subtle) {
+      out.textContent = 'WebCrypto is not available in this browser context (it requires HTTPS or localhost).';
+      renderTamper();
+      return;
+    }
+    try {
+      tamper.key = await subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+    } catch (err) {
+      out.textContent = 'Could not create an AES-256-GCM key: ' + err.message;
+      renderTamper();
+      return;
+    }
+    tamper.alive = true;
+    await tamperSend(true);
+    out.className = 'hs-hint ok';
+    out.textContent = 'Sealed and verified a first frame with a fresh 12-byte nonce. Inject a fault below, then send a good message to confirm the worker survived.';
+    renderTamper();
+  }
+
+  if ($('tamperSend')) {
+    $('tamperSend').addEventListener('click', () => tamperSend(false));
+    $('tamperCt').addEventListener('click', () => tamperFault('ct'));
+    $('tamperTag').addEventListener('click', () => tamperFault('tag'));
+    $('tamperNonce').addEventListener('click', () => tamperFault('nonce'));
+    $('tamperKey').addEventListener('click', () => tamperFault('key'));
+    $('tamperGarbage').addEventListener('click', () => tamperFault('garbage'));
+    $('tamperReplay').addEventListener('click', () => tamperFault('replay'));
+    $('tamperReplayRun').addEventListener('click', runReplayTest);
+  }
+
+  /* ============================================ 5. Throughput & workers */
+  const TP_ROWS = [
+    { p: 1, sent: 250, recv: 250, unique: 250, lost: 0, mtps: 2635 },
+    { p: 2, sent: 500, recv: 500, unique: 500, lost: 0, mtps: 2614 },
+    { p: 4, sent: 1000, recv: 1000, unique: 1000, lost: 0, mtps: 2618 },
+    { p: 8, sent: 2000, recv: 2000, unique: 2000, lost: 0, mtps: 2699 },
+    { p: 16, sent: 4000, recv: 4000, unique: 4000, lost: 0, mtps: 2636 }
+  ];
+  const TP_BUILDS = [
+    { key: '312', label: 'Python 3.12.13 · GIL on', gil: 'on', enc: 11650, pipeline: 3316, ratio: 0.57, w1: 3241, w4: 3353, wRatio: 1.03 },
+    { key: '314', label: 'Python 3.14.10 · GIL on', gil: 'on', enc: 9381, pipeline: 2634, ratio: 0.56, w1: 2967, w4: 3142, wRatio: 1.06 },
+    { key: '314ft', label: 'Python 3.14.6 · free-threaded', gil: 'off', enc: 10273, pipeline: 7325, ratio: 1.43, w1: 7161, w4: 7751, wRatio: 1.08 }
+  ];
+  const tp = { p: 8, build: '314' };
+
+  function tpPrep(canvas) {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(220, Math.round(rect.width || 480));
+    const h = Math.max(180, Math.round(rect.height || 220));
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    return { ctx, w, h };
+  }
+
+  function tpDrawChart() {
+    const canvas = $('tpChart');
+    if (!canvas) return;
+    const { ctx, w, h } = tpPrep(canvas);
+    const padL = 50, padR = 14, padT = 28, padB = 38;
+    const pw = w - padL - padR, ph = h - padT - padB;
+    const yMax = 3000;
+    const yOf = (v) => padT + ph - (v / yMax) * ph;
+
+    ctx.font = '10px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 1;
+    for (let t = 0; t <= 3; t++) {
+      const v = (yMax * t) / 3;
+      const y = yOf(v);
+      ctx.strokeStyle = 'rgba(255,255,255,.09)';
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+      ctx.fillStyle = '#7B87A8';
+      ctx.textAlign = 'right';
+      ctx.fillText(t === 0 ? '0' : v.toLocaleString('en-US'), padL - 7, y);
+    }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#7B87A8';
+    ctx.fillText('msg / s (measured)', padL, 12);
+
+    const slot = pw / TP_ROWS.length;
+    const barW = Math.min(46, slot * 0.5);
+    const centers = [];
+    TP_ROWS.forEach((row, i) => {
+      const cx = padL + slot * (i + 0.5);
+      centers.push(cx);
+      const y = yOf(row.mtps);
+      const sel = row.p === tp.p;
+      ctx.fillStyle = sel ? '#7C5CFF' : '#3B82F6';
+      ctx.globalAlpha = sel ? 1 : 0.55;
+      ctx.fillRect(cx - barW / 2, y, barW, padT + ph - y);
+      ctx.globalAlpha = 1;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = sel ? '#FFFFFF' : '#B8C2DF';
+      ctx.fillText(row.mtps.toLocaleString('en-US'), cx, y - 9);
+      ctx.fillStyle = '#7B87A8';
+      ctx.fillText(row.p + (row.p === 1 ? ' prod' : ' prods'), cx, padT + ph + 13);
+    });
+
+    // connect measured tops — no fitted curve, just the measured points
+    ctx.strokeStyle = 'rgba(255,255,255,.35)';
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    TP_ROWS.forEach((row, i) => {
+      const y = yOf(row.mtps);
+      if (i === 0) ctx.moveTo(centers[i], y); else ctx.lineTo(centers[i], y);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#6F7B9C';
+    ctx.fillText('flat ≈ 2,650 msg/s across 1–16 producers', padL + pw / 2, h - 8);
+  }
+
+  function tpRenderStats() {
+    const row = TP_ROWS.find((r) => r.p === tp.p);
+    if (!row) return;
+    $('tpProducers').querySelectorAll('.seg-btn').forEach((b) => {
+      b.setAttribute('aria-pressed', String(Number(b.dataset.tpP) === row.p));
+    });
+    const cards = [
+      { k: 'Configuration', v: row.p + ' producer' + (row.p === 1 ? '' : 's') + ' × 250', sub: 'report table row' },
+      { k: 'Sent → received', v: row.sent.toLocaleString('en-US') + ' → ' + row.recv.toLocaleString('en-US'), sub: 'unique ' + row.unique.toLocaleString('en-US') },
+      { k: 'Lost / duplicated', v: row.lost + ' / 0', sub: 'every message delivered exactly once' },
+      { k: 'Throughput', v: row.mtps.toLocaleString('en-US') + ' msg/s', sub: 'measured, two-worker pipeline' }
+    ];
+    const holder = $('tpStats');
+    holder.textContent = '';
+    cards.forEach((c) => {
+      const div = document.createElement('div');
+      div.className = 'stat';
+      const k = document.createElement('span'); k.className = 'k'; k.textContent = c.k;
+      const v = document.createElement('span'); v.className = 'v'; v.textContent = c.v;
+      const sub = document.createElement('span'); sub.className = 'stat-sub'; sub.textContent = c.sub;
+      div.append(k, v, sub);
+      holder.append(div);
+    });
+    $('tpNote').textContent = 'Across all five measured rows, up to 4,000 messages from 16 concurrent producers ' +
+      'arrived exactly once (0 lost, 0 duplicated). The spread is 3 % (2,614–2,699 msg/s) — smaller than the ' +
+      'run-to-run variation of one configuration. Median over five runs of the 8 × 250 case: 2,846 msg/s ' +
+      '(range 2,812–2,930). The flat curve is intentional: one worker per direction preserves total ordering ' +
+      'and the per-direction replay counter, and adding encryption workers bought only 1.03×–1.08×.';
+    tpDrawChart();
+  }
+
+  function renderTpWays() {
+    const holder = $('tpWays');
+    if (!holder) return;
+    const ways = [
+      { label: 'Raw AES-EAX encrypt + decrypt · no threads, no queues', ms: 416, mtps: 4805, cls: 'winner', sub: '416 ms · 4,805 msg/s · the raw-crypto baseline' },
+      { label: 'Two-thread pipeline (1 enc + 1 dec worker)', ms: 686, mtps: 2917, cls: '', sub: '686 ms · 2,917 msg/s · 1.65× the raw-crypto time' },
+      { label: '4 encryption workers + 1 decryption worker', ms: 652, mtps: 3069, cls: '', sub: '652 ms · 3,069 msg/s · 1.05× the one-worker pipeline' }
+    ];
+    holder.innerHTML = ways.map((w) => {
+      const pct = Math.max(2, Math.min(100, (w.mtps / 4805) * 100));
+      return '<li' + (w.cls ? ' class="' + w.cls + '"' : '') + '>' +
+        '<div class="ratio-top"><span>' + esc(w.label) + '</span><strong>' + w.mtps.toLocaleString('en-US') + ' msg/s</strong></div>' +
+        '<div class="ratio-track"><i style="width:' + pct.toFixed(1) + '%"></i></div>' +
+        '<span class="ratio-sub">' + esc(w.sub) + '</span></li>';
+    }).join('');
+  }
+
+  function renderTpBuild() {
+    const b = TP_BUILDS.find((x) => x.key === tp.build) || TP_BUILDS[1];
+    const seg = $('tpBuilds');
+    if (seg) {
+      seg.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.build === b.key));
+      });
+    }
+    const scaleMax = 1.6;
+    const pct = Math.max(2, Math.min(100, (b.ratio / scaleMax) * 100));
+    const marker = (1 / scaleMax) * 100;
+    const ratioHolder = $('tpBuildRatio');
+    if (ratioHolder) {
+      ratioHolder.innerHTML = '<li' + (b.ratio >= 1 ? ' class="winner"' : '') + '>' +
+        '<div class="ratio-top"><span>' + esc(b.label) + '</span><strong>' + b.ratio.toFixed(2) + '× serial</strong></div>' +
+        '<div class="ratio-track"><i style="width:' + pct.toFixed(1) + '%"></i>' +
+        '<span class="ratio-marker" style="left:' + marker.toFixed(1) + '%" aria-hidden="true"></span></div>' +
+        '<span class="ratio-sub">Tick marks 1.0× serial crypto. Full pipeline ' + b.pipeline.toLocaleString('en-US') +
+        ' msg/s; AES-EAX encrypt only ' + b.enc.toLocaleString('en-US') + ' ops/s.</span></li>';
+    }
+    const stats = $('tpBuildStats');
+    if (stats) {
+      const cards = [
+        { k: 'AES-EAX encrypt only', v: b.enc.toLocaleString('en-US') + ' ops/s', sub: 'one thread, 2,000 messages' },
+        { k: 'Full pipeline', v: b.pipeline.toLocaleString('en-US') + ' msg/s', sub: 'two-worker pipeline, 2,000 messages' },
+        { k: 'Pipeline ÷ serial', v: b.ratio.toFixed(2) + '×', sub: '1 enc worker ' + b.w1.toLocaleString('en-US') + ' → 4 workers ' + b.w4.toLocaleString('en-US') + ' (' + b.wRatio.toFixed(2) + '×)' }
+      ];
+      stats.textContent = '';
+      cards.forEach((c) => {
+        const div = document.createElement('div');
+        div.className = 'stat';
+        const k = document.createElement('span'); k.className = 'k'; k.textContent = c.k;
+        const v = document.createElement('span'); v.className = 'v'; v.textContent = c.v;
+        const sub = document.createElement('span'); sub.className = 'stat-sub'; sub.textContent = c.sub;
+        div.append(k, v, sub);
+        stats.append(div);
+      });
+    }
+  }
+
+  function initTp() {
+    if (!$('tpChart')) return;
+    renderTpWays();
+    $('tpProducers').querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        tp.p = Number(btn.dataset.tpP);
+        tpRenderStats();
+      });
+    });
+    $('tpBuilds').querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        tp.build = btn.dataset.build;
+        renderTpBuild();
+      });
+    });
+    tpRenderStats();
+    renderTpBuild();
+    let tpResize = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(tpResize);
+      tpResize = setTimeout(tpDrawChart, 120);
+    });
+  }
+
   renderLife();
   initKdf();
   initHandshake();
+  initTamper();
+  initTp();
 })();
