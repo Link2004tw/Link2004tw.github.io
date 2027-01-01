@@ -112,11 +112,24 @@
               </div>
 
               <div class="panel-block">
-                <label class="control-label" for="battery">Battery (simulated) <output id="batteryOut" for="battery">82%</output></label>
-                <input type="range" id="battery" min="0" max="100" step="1" value="82">
-                <p class="panel-note muted small">The real device samples a LiPo voltage divider on ADC32
-                  (2.7–4.2&nbsp;V → 0–100%) every 60&nbsp;s and shows the percentage in the reading footer.
-                  Here the slider stands in for that reading.</p>
+                <label class="control-label" for="battery">Battery — ADC32 raw reading
+                  <output id="batteryOut" for="battery">82%</output></label>
+                <input type="range" id="battery" min="0" max="4095" step="1" value="2439" aria-describedby="batteryFormula">
+                <p class="panel-note mono-note" id="batteryFormula">raw × 6.6 / 4095 → <strong id="batteryVolts">4.20&nbsp;V</strong> → map(270, 420 → 0, 100) → <strong id="batteryPct">100%</strong></p>
+                <p class="panel-note muted small">The real firmware reads a 2:1 LiPo voltage divider
+                  (2.7–4.2&nbsp;V) on a 12-bit ADC, maps it to 0–100% and re-samples every 60&nbsp;s.
+                  This slider is the raw ADC count feeding that exact formula.</p>
+              </div>
+
+              <div class="panel-block">
+                <h3>Refresh budget</h3>
+                <div class="budget-bar" role="img" id="budgetBar" aria-label="E-ink redraws versus skipped refreshes"></div>
+                <div class="budget-legend small muted"><span id="budgetRedraw">0</span> real redraws ·
+                  <span id="budgetSkip">0</span> skipped by dirty tracking ·
+                  <strong id="budgetNaive">0</strong> flashes a redraw-everything policy would have cost</div>
+                <p class="panel-note muted small">Every button press is a potential refresh. The firmware's
+                  <code>needsRedraw()</code> skips the e-ink whenever the visible state did not change —
+                  that is the whole trick behind the device feeling solid.</p>
               </div>
 
               <div class="panel-block">
@@ -133,6 +146,54 @@
             </aside>
           </div>
         </div>
+
+        <section class="webui-section" aria-labelledby="webui-heading">
+          <div class="section-head">
+            <h3 id="webui-heading">Companion web UI — the transfer channel</h3>
+            <p class="muted small">On the device this interface is served from LittleFS over its WiFi
+              access point; here it is a mock of the same pages, sharing state with the e-reader above.
+              Manage the library on the web side and watch the device update.</p>
+          </div>
+          <div class="webui card">
+            <div class="webui-bar">
+              <span class="webui-dots" aria-hidden="true"></span>
+              <span class="webui-url mono">http://192.168.4.1/ <span class="badge sim-badge">browser mock — join SSID E-Reader on the real device</span></span>
+            </div>
+            <div class="tabbar webui-tabs" role="tablist" aria-label="Web UI pages">
+              <button type="button" role="tab" class="tab-btn" id="wtab-home" aria-controls="wpanel-home" aria-selected="true" tabindex="0">Home</button>
+              <button type="button" role="tab" class="tab-btn" id="wtab-library" aria-controls="wpanel-library" aria-selected="false" tabindex="-1">Library</button>
+              <button type="button" role="tab" class="tab-btn" id="wtab-bookmarks" aria-controls="wpanel-bookmarks" aria-selected="false" tabindex="-1">Bookmarks</button>
+            </div>
+            <div class="webui-body">
+              <div class="wtabpanel" id="wpanel-home" role="tabpanel" aria-labelledby="wtab-home" tabindex="0">
+                <h4>E-Reader · home</h4>
+                <p class="small muted">Upload books as plain <code>.txt</code>; the library lives in the
+                  chip's internal flash (LittleFS). Every management action on the device is a JSON
+                  endpoint of the async web server.</p>
+                <div class="webui-upload card-inset">
+                  <label class="btn btn-file" for="webUpload">Upload a .txt book</label>
+                  <input type="file" id="webUpload" accept=".txt,text/plain" class="sr-only">
+                  <span class="small muted" id="webUploadNote">Files stay in this browser.</span>
+                </div>
+                <p class="small" id="webHomeStats"></p>
+              </div>
+              <div class="wtabpanel" id="wpanel-library" role="tabpanel" aria-labelledby="wtab-library" tabindex="0" hidden>
+                <h4>E-Reader · library</h4>
+                <ol class="webui-list" id="webList"></ol>
+              </div>
+              <div class="wtabpanel" id="wpanel-bookmarks" role="tabpanel" aria-labelledby="wtab-bookmarks" tabindex="0" hidden>
+                <h4>E-Reader · bookmarks</h4>
+                <ol class="webui-list" id="webBookmarks"></ol>
+                <p class="small muted" id="webBookmarkNote"></p>
+              </div>
+            </div>
+            <ol class="webui-log mono small muted" id="webLog" aria-label="Simulated transfer log"></ol>
+          </div>
+          <p class="disclaimer muted small">The pages above are mockups drawn after the real
+            <code>data/*.html</code> pages in the repository (home, library, edit/rename, bookmarks,
+            settings) — the real screenshots are in the gallery below. Actions here write to the same
+            browser state as the device mock: no network traffic happens.</p>
+        </section>
 
         <p class="disclaimer muted small">Honest labels: this is a <strong>UI mockup</strong> of the
           firmware, not an emulator running the ESP32 binary. The sample books are original demo text

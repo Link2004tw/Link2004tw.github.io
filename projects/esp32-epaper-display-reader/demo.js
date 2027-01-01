@@ -429,8 +429,11 @@
       keyHelp.appendChild(row);
     }
 
-    batteryInput.value = String(state.battery);
-    batteryOut.textContent = state.battery + '%';
+    batteryInput.value = String(percentToRaw(state.battery));
+    updateBatteryUI();
+    $('statRedraws').textContent = String(redraws);
+    $('statSkipped').textContent = String(skipped);
+    renderBudget();
 
     let live = SCREEN_NAMES[state.screen] + ' screen.';
     if (state.screen === 'list' && books.length) live += ' Selected ' + displayName(books[state.selected].name, 30) + '.';
@@ -697,10 +700,33 @@
   demoCard.addEventListener('pointerdown', () => { engaged = true; });
   demoCard.addEventListener('focusin', () => { engaged = true; });
 
-  // ---------- Battery slider ----------
-  batteryInput.addEventListener('input', () => {
-    state.battery = Math.max(0, Math.min(100, parseInt(batteryInput.value, 10) || 0));
+  // ---------- Battery slider (raw ADC -> the firmware's real formula) ----
+  // Port of epaper-reader-esp32.ino readBattery():
+  //   raw 12-bit ADC -> batteryV = raw * 6.6 / 4095
+  //   percent = map((int)(batteryV * 100), 270, 420, 0, 100)
+  function adcToPercent(raw) {
+    const volts = raw * 6.6 / 4095;
+    const centivolts = Math.round(volts * 100);
+    let pct = Math.round((centivolts - 270) * 100 / (420 - 270));
+    return Math.max(0, Math.min(100, pct));
+  }
+  function percentToRaw(pct) {
+    const centivolts = Math.round(270 + (Math.max(0, Math.min(100, pct)) / 100) * (420 - 270));
+    const volts = centivolts / 100;
+    return Math.max(0, Math.min(4095, Math.round(volts / 6.6 * 4095)));
+  }
+  function updateBatteryUI() {
+    const raw = parseInt(batteryInput.value, 10) || 0;
+    const volts = raw * 6.6 / 4095;
+    $('batteryVolts').textContent = volts.toFixed(2) + '\u00a0V';
+    $('batteryPct').textContent = state.battery + '%';
     batteryOut.textContent = state.battery + '%';
+  }
+
+  batteryInput.addEventListener('input', () => {
+    const raw = Math.max(0, Math.min(4095, parseInt(batteryInput.value, 10) || 0));
+    state.battery = adcToPercent(raw);
+    updateBatteryUI();
     persist();
     refresh(false);
   });
@@ -783,4 +809,218 @@
   fitStage();
   lastSig = visibleSignature();
   updateUI();
+
+  /* ============== v2: refresh-budget meter ============================= */
+  function renderBudget() {
+    const total = redraws + skipped;
+    const bar = $('budgetBar');
+    if (!bar) return;
+    const rSeg = bar.querySelector('.seg-redraw') || (() => {
+      const s = document.createElement('span');
+      s.className = 'seg-redraw';
+      bar.append(s);
+      return s;
+    })();
+    const sSeg = bar.querySelector('.seg-skip') || (() => {
+      const s = document.createElement('span');
+      s.className = 'seg-skip';
+      bar.append(s);
+      return s;
+    })();
+    const rPct = total ? (redraws / total * 100) : 0;
+    const sPct = total ? (skipped / total * 100) : 0;
+    rSeg.style.width = rPct + '%';
+    sSeg.style.width = sPct + '%';
+    $('budgetRedraw').textContent = String(redraws);
+    $('budgetSkip').textContent = String(skipped);
+    $('budgetNaive').textContent = String(total);
+  }
+
+  /* ============== v2: companion web UI (mock of data/*.html) ========== */
+  const webLog = $('webLog');
+  function webNote(msg) {
+    const li = document.createElement('li');
+    const t = document.createElement('span');
+    t.className = 't';
+    t.textContent = '· ';
+    li.append(t, document.createTextNode(msg));
+    webLog.prepend(li);
+    while (webLog.children.length > 8) webLog.lastElementChild.remove();
+  }
+
+  const wtabs = Array.from(document.querySelectorAll('.webui-tabs [role="tab"]'));
+  const wpanels = wtabs.map((t) => $(t.getAttribute('aria-controls')));
+  function wSelect(btn) {
+    wtabs.forEach((t, i) => {
+      const on = t === btn;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      wpanels[i].hidden = !on;
+    });
+  }
+  wtabs.forEach((t, i) => {
+    t.addEventListener('click', () => wSelect(t));
+    t.addEventListener('keydown', (e) => {
+      let next = null;
+      if (e.key === 'ArrowRight') next = wtabs[(i + 1) % wtabs.length];
+      else if (e.key === 'ArrowLeft') next = wtabs[(i - 1 + wtabs.length) % wtabs.length];
+      if (next) { e.preventDefault(); wSelect(next); }
+    });
+  });
+
+  function webRenderHome() {
+    const uploads = saved.uploads.length;
+    $('webHomeStats').textContent = books.length + ' book' + (books.length === 1 ? '' : 's') +
+      ' on the device (' + uploads + ' uploaded via this interface, ' + (books.length - uploads) + ' built in).';
+  }
+
+  function webRenderLibrary() {
+    const list = $('webList');
+    list.textContent = '';
+    books.forEach((b) => {
+      const li = document.createElement('li');
+      const name = document.createElement('span');
+      name.className = 'book-name';
+      name.textContent = b.name;
+      const meta = document.createElement('span');
+      meta.className = 'book-meta';
+      meta.textContent = totalPages(b.name) + 'p';
+      li.append(name, meta);
+      const isUpload = saved.uploads.some((u) => u.name === b.name);
+      if (isUpload) {
+        const renameBtn = document.createElement('button');
+        renameBtn.type = 'button';
+        renameBtn.textContent = 'Rename';
+        renameBtn.addEventListener('click', () => webRename(b.name));
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn-del';
+        delBtn.textContent = 'Delete';
+        delBtn.setAttribute('aria-label', 'Delete ' + b.name);
+        delBtn.addEventListener('click', () => webDelete(b.name));
+        li.append(renameBtn, delBtn);
+      } else {
+        const built = document.createElement('span');
+        built.className = 'book-meta';
+        built.textContent = 'built-in';
+        li.append(built);
+      }
+      list.append(li);
+    });
+  }
+
+  function webRenderBookmarks() {
+    const list = $('webBookmarks');
+    list.textContent = '';
+    saved.bookmarks.forEach((bm) => {
+      const li = document.createElement('li');
+      const name = document.createElement('span');
+      name.className = 'book-name';
+      name.textContent = bm.file;
+      const meta = document.createElement('span');
+      meta.className = 'book-meta';
+      meta.textContent = 'page ' + bm.page;
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'btn-del';
+      del.textContent = 'Remove';
+      del.setAttribute('aria-label', 'Remove bookmark for ' + bm.file);
+      del.addEventListener('click', () => {
+        saved.bookmarks = saved.bookmarks.filter((x) => !(x.file === bm.file && x.page === bm.page));
+        persist();
+        webNote('bookmark removed: ' + bm.file + ' p.' + bm.page);
+        webRenderBookmarks();
+        refresh(false);
+      });
+      li.append(name, meta, del);
+      list.append(li);
+    });
+    $('webBookmarkNote').textContent = saved.bookmarks.length
+      ? 'Bookmarks are page pins per book — the reading footer and the bookmarks screen use the same list.'
+      : 'No bookmarks yet — open a book on the device, long-press a direction button, then look here.';
+  }
+
+  function webRenderAll() {
+    webRenderHome();
+    webRenderLibrary();
+    webRenderBookmarks();
+  }
+
+  function webRename(oldName) {
+    const li = Array.from($('webList').children).find((c) =>
+      c.querySelector('.book-name') && c.querySelector('.book-name').textContent === oldName);
+    if (!li) return;
+    const nameSpan = li.querySelector('.book-name');
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'text-input rename-input';
+    input.value = oldName;
+    input.maxLength = 80;
+    input.setAttribute('aria-label', 'New name for ' + oldName);
+    nameSpan.replaceWith(input);
+    input.focus();
+    input.setSelectionRange(oldName.length, oldName.length);
+    const commit = () => {
+      const newName = sanitizeFilename(input.value);
+      if (newName && newName !== oldName) {
+        const u = saved.uploads.find((x) => x.name === oldName);
+        if (u) {
+          u.name = newName;
+          if (saved.progress[oldName] !== undefined) {
+            saved.progress[newName] = saved.progress[oldName];
+            delete saved.progress[oldName];
+          }
+          saved.bookmarks.forEach((b) => { if (b.file === oldName) b.file = newName; });
+          if (state.currentBook === oldName) state.currentBook = newName;
+          buildBooks();
+          persist();
+          webNote('renamed ' + oldName + ' → ' + newName + ' (demo keeps progress and bookmarks with the book)');
+        }
+      }
+      webRenderAll();
+      refresh(false);
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); commit(); }
+      if (e.key === 'Escape') { webRenderAll(); }
+    });
+    input.addEventListener('blur', commit);
+  }
+
+  function webDelete(name) {
+    saved.uploads = saved.uploads.filter((u) => u.name !== name);
+    delete saved.progress[name];
+    saved.bookmarks = saved.bookmarks.filter((b) => b.file !== name);
+    buildBooks();
+    persist();
+    webNote('deleted ' + name + ' from LittleFS');
+    webRenderAll();
+    refresh(false);
+  }
+
+  $('webUpload').addEventListener('change', async () => {
+    const file = $('webUpload').files && $('webUpload').files[0];
+    $('webUpload').value = '';
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.txt')) {
+      webNote('only .txt files are accepted');
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      webNote('file too large — limit is 200 KB');
+      return;
+    }
+    try {
+      const text = await file.text();
+      if (!text.trim()) { webNote('that file is empty — nothing to add'); return; }
+      webNote('uploading ' + file.name + ' (' + text.length + ' chars) → LittleFS → library re-listed');
+      addBook(file.name, text);
+      webRenderAll();
+    } catch (e) {
+      webNote('could not read that file');
+    }
+  });
+
+  webRenderAll();
+  renderBudget();
 })();
