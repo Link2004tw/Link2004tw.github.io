@@ -111,6 +111,27 @@
               <canvas id="lutChart" class="chart" height="190" aria-label="Lookup table mapping input gray level to output gray level"></canvas>
             </div>
           </div>
+
+          <div class="three-wrap" aria-labelledby="three-heading">
+            <div class="three-head">
+              <h3 id="three-heading">Same pixels, three implementations</h3>
+              <div class="seg" role="group" aria-label="Workers for the three-way comparison" id="threeWorkers">
+                <button type="button" class="seg-btn" data-three-workers="2" aria-pressed="false">2 workers</button>
+                <button type="button" class="seg-btn" data-three-workers="4" aria-pressed="true">4 workers</button>
+                <button type="button" class="seg-btn" data-three-workers="8" aria-pressed="false">8 workers</button>
+              </div>
+            </div>
+            <p class="muted small">This page runs three browser implementations of the same equalization on the
+              loaded image: <strong>sequential</strong> (one pass, one histogram), <strong>OpenMP-style</strong>
+              (chunked pixels, per-thread private histograms merged under a critical section, block prefix after
+              a barrier) and <strong>MPI-style</strong> (chunked pixels, local histograms, Allreduce merge,
+              Exscan block offsets, Allgatherv LUT, Gatherv output on rank 0). All three are then checked
+              byte-for-byte. They emulate the documented structure in JavaScript — they are not the C/C++
+              binaries; measured times shown are the report's, only when the loaded image is one of its
+              benchmark images.</p>
+            <div class="three-grid" id="threeCards"></div>
+            <p class="three-verdict" id="threeVerdict" role="status"></p>
+          </div>
         </div>
 
         <p class="disclaimer muted small">Re-implementation of the documented algorithm for demonstration.
@@ -194,6 +215,50 @@
       </div>
     </section>
 
+    <!-- ============ Crossover explorer ============ -->
+    <section aria-labelledby="cross-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Measured crossover</p>
+          <h2 id="cross-heading">Where parallel pays — and where the overhead wins</h2>
+          <p class="muted">Speedup is S(p) = T(1)/T(p), computed directly from the report's measured compute
+            times (same-version baseline, exactly as in the report). The size slider snaps to the six measured
+            images — no point is interpolated between them — and the worker slider selects one of the measured
+            counts 1, 2, 4, 8, 16. Hover the chart for exact values.</p>
+        </div>
+
+        <div class="demo-card card">
+          <div class="cross-controls">
+            <div class="control-row">
+              <label class="control-label" for="crossSize">Image size</label>
+              <input type="range" id="crossSize" min="0" max="5" step="1" value="3">
+              <output for="crossSize" id="crossSizeOut" class="slider-val">moon · 512×512</output>
+            </div>
+            <div class="control-row">
+              <label class="control-label" for="crossWorkers">Workers</label>
+              <input type="range" id="crossWorkers" min="0" max="4" step="1" value="2">
+              <output for="crossWorkers" id="crossWorkersOut" class="slider-val">4 workers</output>
+            </div>
+          </div>
+
+          <div class="chart-wrap">
+            <canvas id="crossChart" class="chart chart-bench" height="280" aria-label="Measured speedup versus image size for the selected worker count"></canvas>
+            <div class="chart-tip" id="crossTip" role="status"></div>
+          </div>
+          <div class="legend legend-bench">
+            <span><i class="swatch swatch-omp"></i>OpenMP (threads)</span>
+            <span><i class="swatch swatch-mpi"></i>MPI (processes)</span>
+            <span><i class="swatch swatch-pays"></i>above 1× = parallel pays</span>
+            <span class="muted small">x = the six measured images ordered by pixel count</span>
+          </div>
+
+          <div class="stat-grid" id="crossStats"></div>
+          <div class="cross-strip" id="crossStrip"></div>
+          <p class="disclaimer muted small" id="crossNote"></p>
+        </div>
+      </div>
+    </section>
+
     <!-- ============ Prefix-sum stepper ============ -->
     <section aria-labelledby="prefix-heading">
       <div class="wrap">
@@ -221,6 +286,44 @@
           <div class="prefix-nav">
             <button type="button" class="btn" id="prefixPrev">← Previous</button>
             <button type="button" class="btn btn-primary" id="prefixNext">Next step →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ MPI rank simulation ============ -->
+    <section aria-labelledby="mpi-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Labelled simulation</p>
+          <h2 id="mpi-heading">One launch, sixteen ranks — most of them asleep</h2>
+          <p class="muted">The repo launches <code>mpiexec -n 16</code> once and tests P ∈ {1, 2, 4, 8, 16}
+            processes through a sub-communicator created with <code>MPI_Comm_split</code>; ranks outside the
+            active set wait on an <code>MPI_Ibarrier</code> so they never steal CPU from the measurement.
+            Step through the documented communication pattern using the real histogram of the image loaded
+            above. This is a simulation of the documented flow — no MPI runs in your browser, and the sleeps
+            are one possible scheduling, not a measured timeline.</p>
+        </div>
+
+        <div class="demo-card card mpi-sim">
+          <div class="prefix-head">
+            <div class="seg" role="group" aria-label="Active processes in the simulated launch" id="mpiProcesses">
+              <button type="button" class="seg-btn" data-mpi-p="1" aria-pressed="false">1 active</button>
+              <button type="button" class="seg-btn" data-mpi-p="2" aria-pressed="false">2 active</button>
+              <button type="button" class="seg-btn" data-mpi-p="4" aria-pressed="true">4 active</button>
+              <button type="button" class="seg-btn" data-mpi-p="8" aria-pressed="false">8 active</button>
+              <button type="button" class="seg-btn" data-mpi-p="16" aria-pressed="false">16 active</button>
+            </div>
+            <span class="step-count" id="mpiStepCount">Step 1 of 5</span>
+          </div>
+
+          <div class="mpi-ranks" id="mpiRanks"></div>
+          <p class="step-line" id="mpiText"></p>
+
+          <div class="prefix-nav">
+            <button type="button" class="btn" id="mpiPrev">← Previous</button>
+            <button type="button" class="btn btn-primary" id="mpiPlay" aria-pressed="false">Play</button>
+            <button type="button" class="btn" id="mpiNext">Next step →</button>
           </div>
         </div>
       </div>

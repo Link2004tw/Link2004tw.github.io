@@ -168,6 +168,8 @@
     drawHist();
     drawLut();
     renderPrefix();
+    renderThree();
+    renderMpiSim();
   }
 
   function loadSample(id) {
@@ -702,4 +704,651 @@
   updateBench();
   renderPrefix();
   loadSample('moon');
+
+  // ---------------------------------------------------------------------
+  // v2 · three implementations, crossover explorer, MPI rank simulation
+  // ---------------------------------------------------------------------
+
+  // ---- (c) same pixels, three implementations -------------------------
+  const threeWorkersButtons = Array.from(document.querySelectorAll('[data-three-workers]'));
+  const threeCards = $('threeCards');
+  const threeVerdict = $('threeVerdict');
+  let threeWorkers = 4;
+
+  function fnv1a(bytes) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < bytes.length; i++) {
+      h ^= bytes[i];
+      h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
+
+  function lutFromHist(hist, n) {
+    const lut = new Uint8Array(256);
+    let cum = 0;
+    for (let v = 0; v < 256; v++) {
+      cum += hist[v];
+      lut[v] = Math.floor((255 * cum) / n);
+    }
+    return lut;
+  }
+
+  // Sequential: one histogram, one LUT, one remap pass.
+  function equalizeSequential(gray) {
+    const n = gray.length;
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < n; i++) hist[gray[i]] += 1;
+    const lut = lutFromHist(hist, n);
+    const out = new Uint8Array(n);
+    for (let i = 0; i < n; i++) out[i] = lut[gray[i]];
+    return { out, lut };
+  }
+
+  // OpenMP-style: chunked pixel loop, per-thread private histograms merged
+  // under a critical section, then each thread owns a bin block and adds
+  // earlier block totals after a barrier.
+  function equalizeOpenMP(gray, threads) {
+    const n = gray.length;
+    const px = splitCounts(n, threads);
+    const locals = [];
+    for (let t = 0; t < threads; t++) {
+      const h = new Uint32Array(256);
+      const start = px.displs[t], end = start + px.counts[t];
+      for (let i = start; i < end; i++) h[gray[i]] += 1;
+      locals.push(h);
+    }
+    const hist = new Uint32Array(256); // critical-section merge
+    for (let t = 0; t < threads; t++) {
+      const h = locals[t];
+      for (let v = 0; v < 256; v++) hist[v] += h[v];
+    }
+    const binSplit = splitCounts(256, threads);
+    const totals = [];
+    for (let t = 0; t < threads; t++) {
+      let total = 0;
+      for (let b = 0; b < binSplit.counts[t]; b++) total += hist[binSplit.displs[t] + b];
+      totals.push(total);
+    }
+    const lut = new Uint8Array(256);
+    let running = 0; // earlier-thread totals, available after the barrier
+    for (let t = 0; t < threads; t++) {
+      let cum = running;
+      for (let b = 0; b < binSplit.counts[t]; b++) {
+        const v = binSplit.displs[t] + b;
+        cum += hist[v];
+        lut[v] = Math.floor((255 * cum) / n);
+      }
+      running += totals[t];
+    }
+    const out = new Uint8Array(n);
+    for (let t = 0; t < threads; t++) {
+      const start = px.displs[t], end = start + px.counts[t];
+      for (let i = start; i < end; i++) out[i] = lut[gray[i]];
+    }
+    return { out, lut };
+  }
+
+  // MPI-style: Scatterv chunks, local histograms, Allreduce(SUM), bin blocks
+  // with Exscan offsets, Allgatherv LUT, local remap, Gatherv on rank 0.
+  function equalizeMPI(gray, procs) {
+    const n = gray.length;
+    const px = splitCounts(n, procs);
+    const locals = [];
+    for (let r = 0; r < procs; r++) {
+      const h = new Uint32Array(256);
+      const start = px.displs[r], end = start + px.counts[r];
+      for (let i = start; i < end; i++) h[gray[i]] += 1;
+      locals.push(h);
+    }
+    const hist = new Uint32Array(256); // Allreduce(MPI_SUM)
+    for (let r = 0; r < procs; r++) {
+      const h = locals[r];
+      for (let v = 0; v < 256; v++) hist[v] += h[v];
+    }
+    const binSplit = splitCounts(256, procs);
+    const totals = [];
+    for (let r = 0; r < procs; r++) {
+      let total = 0;
+      for (let b = 0; b < binSplit.counts[r]; b++) total += hist[binSplit.displs[r] + b];
+      totals.push(total);
+    }
+    const offsets = [];
+    let acc = 0;
+    for (let r = 0; r < procs; r++) { offsets.push(acc); acc += totals[r]; } // Exscan
+    const blocks = [];
+    for (let r = 0; r < procs; r++) {
+      const block = new Uint8Array(binSplit.counts[r]);
+      let cum = offsets[r];
+      for (let b = 0; b < binSplit.counts[r]; b++) {
+        const v = binSplit.displs[r] + b;
+        cum += hist[v];
+        block[b] = Math.floor((255 * cum) / n);
+      }
+      blocks.push(block);
+    }
+    const lut = new Uint8Array(256); // Allgatherv
+    for (let r = 0; r < procs; r++) {
+      for (let b = 0; b < binSplit.counts[r]; b++) {
+        lut[binSplit.displs[r] + b] = blocks[r][b];
+      }
+    }
+    const out = new Uint8Array(n); // local remap + Gatherv to rank 0
+    for (let r = 0; r < procs; r++) {
+      const start = px.displs[r], end = start + px.counts[r];
+      for (let i = start; i < end; i++) out[i] = lut[gray[i]];
+    }
+    return { out, lut };
+  }
+
+  function arraysEqual(a, b) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+
+  function benchKeyForLoaded() {
+    if (!state.name) return null;
+    const base = state.name.replace(/\.(png|jpg|jpeg|webp)$/i, '');
+    return Object.prototype.hasOwnProperty.call(BENCH, base) ? base : null;
+  }
+
+  function renderThree() {
+    if (!threeCards) return;
+    threeCards.textContent = '';
+    if (!state.gray) {
+      threeVerdict.textContent = 'Load an image above to run the three implementations.';
+      threeVerdict.className = 'three-verdict';
+      return;
+    }
+    const seq = equalizeSequential(state.gray);
+    const omp = equalizeOpenMP(state.gray, threeWorkers);
+    const mpi = equalizeMPI(state.gray, threeWorkers);
+    const csSeq = fnv1a(seq.out), csOmp = fnv1a(omp.out), csMpi = fnv1a(mpi.out);
+    const sameOut = arraysEqual(seq.out, omp.out) && arraysEqual(seq.out, mpi.out);
+    const sameLut = arraysEqual(seq.lut, omp.lut) && arraysEqual(seq.lut, mpi.lut);
+    const sameAsPage = state.lut ? arraysEqual(seq.lut, state.lut) : true;
+    const allEqual = sameOut && sameLut && sameAsPage;
+
+    const key = benchKeyForLoaded();
+    const data = key ? BENCH[key] : null;
+    const idx = WORKERS.indexOf(threeWorkers);
+    const cards = [
+      {
+        name: 'Sequential',
+        path: 'one pass · single histogram · single LUT',
+        cs: csSeq,
+        time: data ? data.seq.toFixed(4) + ' ms' : null,
+        tsub: data ? 'report sequential baseline' : 'not a benchmark image',
+      },
+      {
+        name: 'OpenMP-style',
+        path: threeWorkers + ' chunks · private histograms · critical merge · barrier prefix',
+        cs: csOmp,
+        time: data ? data.omp[idx].toFixed(4) + ' ms' : null,
+        tsub: data ? 'report · ' + threeWorkers + ' threads' : 'not a benchmark image',
+      },
+      {
+        name: 'MPI-style',
+        path: 'Scatterv · local hists · Allreduce · Exscan · Allgatherv · Gatherv',
+        cs: csMpi,
+        time: data ? data.mpi[idx].toFixed(4) + ' ms' : null,
+        tsub: data ? 'report · ' + threeWorkers + ' processes' : 'not a benchmark image',
+      },
+    ];
+    for (const c of cards) {
+      const div = document.createElement('div');
+      div.className = 'three-card';
+      const h = document.createElement('div');
+      h.className = 't-name';
+      h.textContent = c.name;
+      const path = document.createElement('div');
+      path.className = 't-path';
+      path.textContent = c.path;
+      const cs = document.createElement('div');
+      cs.className = 't-checksum';
+      cs.textContent = 'checksum ' + c.cs;
+      const st = document.createElement('div');
+      st.className = 't-status ' + (allEqual ? 'ok' : 'bad');
+      st.textContent = allEqual ? 'byte-identical to the other two ✓' : 'output differs ✗';
+      const tm = document.createElement('div');
+      tm.className = 't-time';
+      tm.textContent = c.time ? c.time + ' · ' + c.tsub : c.tsub;
+      div.append(h, path, cs, st, tm);
+      threeCards.append(div);
+    }
+    if (allEqual) {
+      threeVerdict.className = 'three-verdict ok';
+      threeVerdict.textContent = 'All three implementations produced byte-identical pixels on ' +
+        state.name + ' (' + state.width + '×' + state.height + '): same checksum ' + csSeq +
+        ' and same 256-entry LUT (matching the live demo above).' +
+        (data ? ' Their measured report times at ' + threeWorkers + ' workers are shown on the cards — these are not browser timings.' : '');
+    } else {
+      threeVerdict.className = 'three-verdict bad';
+      threeVerdict.textContent = 'Mismatch between implementations on ' + state.name +
+        ' — outputs or LUTs differ (seq ' + csSeq + ', omp ' + csOmp + ', mpi ' + csMpi + ').';
+    }
+  }
+
+  threeWorkersButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      threeWorkers = Number(btn.dataset.threeWorkers);
+      threeWorkersButtons.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      renderThree();
+    });
+  });
+
+  // ---- (a) crossover explorer -----------------------------------------
+  const CROSS_ORDER = ['page', 'coins', 'clock_motion', 'moon', 'camera', 'test'];
+  const crossSize = $('crossSize');
+  const crossSizeOut = $('crossSizeOut');
+  const crossWorkers = $('crossWorkers');
+  const crossWorkersOut = $('crossWorkersOut');
+  const crossChart = $('crossChart');
+  const crossTip = $('crossTip');
+  const crossStats = $('crossStats');
+  const crossStrip = $('crossStrip');
+  const crossNote = $('crossNote');
+  let crossGeom = null;
+
+  function crossSpeedup(image, series, wi) {
+    const arr = BENCH[image][series];
+    return arr[0] / arr[wi];
+  }
+
+  function crossValues() {
+    const image = CROSS_ORDER[Number(crossSize.value)];
+    const wi = Number(crossWorkers.value);
+    return { image, wi };
+  }
+
+  function drawCross() {
+    if (!crossChart) return;
+    const { ctx, w, h } = prep(crossChart);
+    const padL = 48, padR = 36, padT = 18, padB = 44;
+    const pw = w - padL - padR, ph = h - padT - padB;
+    const { wi } = crossValues();
+    const p = WORKERS[wi];
+
+    let dataMax = 1;
+    for (const img of CROSS_ORDER) {
+      dataMax = Math.max(dataMax, crossSpeedup(img, 'omp', wi), crossSpeedup(img, 'mpi', wi));
+    }
+    const yMax = Math.max(1.2, niceMax(dataMax));
+    const n = CROSS_ORDER.length;
+    const xs = CROSS_ORDER.map((_, i) => padL + (n === 1 ? pw / 2 : (i / (n - 1)) * pw));
+    const yOf = (v) => padT + ph - (Math.min(v, yMax) / yMax) * ph;
+
+    // shade the "parallel pays" region above 1x
+    const yOne = yOf(1);
+    ctx.fillStyle = 'rgba(52, 211, 153, .05)';
+    ctx.fillRect(padL, padT, pw, yOne - padT);
+
+    ctx.font = CHART_FONT;
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = COLORS.grid;
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    const yTicks = 4;
+    for (let t = 0; t <= yTicks; t++) {
+      const v = (yMax * t) / yTicks;
+      const y = yOf(v);
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+      ctx.fillStyle = COLORS.label;
+      ctx.fillText(v.toFixed(2) + '×', padL - 7, y);
+    }
+    // break-even line at 1x
+    ctx.strokeStyle = 'rgba(52, 211, 153, .65)';
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(padL, yOne); ctx.lineTo(padL + pw, yOne); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#A7F3D0';
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    ctx.fillText('1× — parallel pays above this line', padL + pw - 4, yOne - 4);
+
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    CROSS_ORDER.forEach((img, i) => {
+      const d = BENCH[img];
+      ctx.fillStyle = COLORS.label;
+      ctx.fillText(compact(d.pixels) + ' px', xs[i], padT + ph + 8);
+      ctx.fillStyle = '#6F7B9C';
+      ctx.fillText(img, xs[i], padT + ph + 21);
+    });
+
+    function series(key, color) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      CROSS_ORDER.forEach((img, i) => {
+        const y = yOf(crossSpeedup(img, key, wi));
+        if (i === 0) ctx.moveTo(xs[i], y); else ctx.lineTo(xs[i], y);
+      });
+      ctx.stroke();
+      CROSS_ORDER.forEach((img, i) => {
+        const v = crossSpeedup(img, key, wi);
+        const x = xs[i], y = yOf(v);
+        const pays = v > 1.0000001;
+        ctx.beginPath();
+        ctx.arc(x, y, 4.4, 0, Math.PI * 2);
+        ctx.fillStyle = pays ? color : '#0E142B';
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      });
+    }
+    series('omp', COLORS.omp);
+    series('mpi', COLORS.mpi);
+
+    // highlight the slider-selected image
+    const sel = CROSS_ORDER.indexOf(crossValues().image);
+    if (sel >= 0) {
+      ctx.strokeStyle = 'rgba(255,255,255,.55)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(xs[sel], padT); ctx.lineTo(xs[sel], padT + ph);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ['omp', 'mpi'].forEach((key) => {
+        const v = crossSpeedup(CROSS_ORDER[sel], key, wi);
+        const x = xs[sel], y = yOf(v);
+        ctx.beginPath();
+        ctx.arc(x, y, 7.5, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255,255,255,.75)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      });
+    }
+
+    crossGeom = { xs, wi, padT, ph, left: padL, right: padL + pw, w, h };
+  }
+
+  function renderCrossStats() {
+    if (!crossStats) return;
+    const { image, wi } = crossValues();
+    const d = BENCH[image];
+    const p = WORKERS[wi];
+    const sOmp = crossSpeedup(image, 'omp', wi);
+    const sMpi = crossSpeedup(image, 'mpi', wi);
+    const seqToMpi = d.seq / d.mpi[wi];
+    let ompPay = 0, mpiPay = 0;
+    for (const img of CROSS_ORDER) {
+      if (crossSpeedup(img, 'omp', wi) > 1.0000001) ompPay += 1;
+      if (crossSpeedup(img, 'mpi', wi) > 1.0000001) mpiPay += 1;
+    }
+    const cards = [
+      { k: 'Selected image', v: image, sub: d.size + ' · ' + d.pixels.toLocaleString('en-US') + ' px · sequential ' + d.seq.toFixed(4) + ' ms' },
+      { k: 'OpenMP · ' + p + ' thread' + (p === 1 ? '' : 's'), v: sOmp.toFixed(2) + '×', sub: d.omp[wi].toFixed(4) + ' ms · ' + (sOmp > 1.0000001 ? 'pays' : 'does not pay') + ' (' + sOmp.toFixed(2) + '× vs 1 thread)' },
+      { k: 'MPI · ' + p + ' process' + (p === 1 ? '' : 'es'), v: sMpi.toFixed(2) + '×', sub: d.mpi[wi].toFixed(4) + ' ms · ' + (sMpi > 1.0000001 ? 'pays' : 'does not pay') + ' (' + sMpi.toFixed(2) + '× vs 1 process)' },
+      { k: 'Sequential → MPI', v: seqToMpi.toFixed(2) + '×', sub: 'cross-implementation at ' + p + ' process' + (p === 1 ? '' : 'es') + ' · pays on ' + mpiPay + '/6 sizes' },
+    ];
+    crossStats.textContent = '';
+    for (const c of cards) {
+      const div = document.createElement('div');
+      div.className = 'stat';
+      const k = document.createElement('span'); k.className = 'k'; k.textContent = c.k;
+      const v = document.createElement('span'); v.className = 'v'; v.textContent = c.v;
+      const sub = document.createElement('span'); sub.className = 'sub'; sub.textContent = c.sub;
+      div.append(k, v, sub);
+      crossStats.append(div);
+    }
+    // strip: all measured worker counts for the selected image
+    crossStrip.textContent = '';
+    ['omp', 'mpi'].forEach((key) => {
+      const group = document.createElement('div');
+      group.className = 'cross-group';
+      const lab = document.createElement('span');
+      lab.className = 'cross-group-label';
+      lab.textContent = key === 'omp' ? 'OpenMP' : 'MPI';
+      group.append(lab);
+      WORKERS.forEach((wk, i) => {
+        const s = crossSpeedup(image, key, i);
+        const chip = document.createElement('span');
+        chip.className = 'cross-chip' + (s > 1.0000001 ? ' pay' : ' nopay') + (i === wi ? ' sel' : '');
+        chip.textContent = wk + 'w · ' + s.toFixed(2) + '×';
+        group.append(chip);
+      });
+      crossStrip.append(group);
+    });
+    const ompPayText = ompPay + ' of 6';
+    crossNote.textContent = 'At ' + p + ' worker' + (p === 1 ? '' : 's') + ', the measured speedup is above 1× on ' +
+      mpiPay + ' of 6 sizes for MPI and ' + ompPayText + ' for OpenMP. Speedup = T(1)/T(p) per implementation from the report\'s ' +
+      'measured compute times (OpenMP: 20-run mean; MPI: slowest rank\'s 200-run mean, communication included). ' +
+      'Filled points are above 1× (parallel pays), hollow points are at or below 1×; only measured images are plotted — ' +
+      'no interpolation between them.';
+  }
+
+  function updateCrossLabel() {
+    const { image, wi } = crossValues();
+    const d = BENCH[image];
+    crossSizeOut.textContent = image + ' · ' + d.size + ' · ' + compact(d.pixels) + ' px';
+    crossWorkersOut.textContent = WORKERS[wi] + ' worker' + (WORKERS[wi] === 1 ? '' : 's');
+  }
+
+  function updateCross() {
+    if (!crossChart) return;
+    updateCrossLabel();
+    drawCross();
+    renderCrossStats();
+  }
+
+  function showCrossTip(evt) {
+    if (!crossGeom || !crossTip) return;
+    const rect = crossChart.getBoundingClientRect();
+    const x = evt.clientX - rect.left;
+    let best = 0, bd = Infinity;
+    crossGeom.xs.forEach((px, i) => {
+      const dd = Math.abs(px - x);
+      if (dd < bd) { bd = dd; best = i; }
+    });
+    const img = CROSS_ORDER[best];
+    const d = BENCH[img];
+    const wi = crossGeom.wi;
+    const p = WORKERS[wi];
+    const sO = crossSpeedup(img, 'omp', wi);
+    const sM = crossSpeedup(img, 'mpi', wi);
+    crossTip.innerHTML =
+      '<b>' + img + '</b> · ' + d.size + ' · ' + d.pixels.toLocaleString('en-US') + ' px<br>' +
+      '<span class="dot" style="background:' + COLORS.omp + '"></span>OpenMP ' + p + ' thr: ' +
+      d.omp[wi].toFixed(4) + ' ms · ' + sO.toFixed(2) + '×<br>' +
+      '<span class="dot" style="background:' + COLORS.mpi + '"></span>MPI ' + p + ' proc: ' +
+      d.mpi[wi].toFixed(4) + ' ms · ' + sM.toFixed(2) + '×';
+    crossTip.style.display = 'block';
+    const otw = crossTip.offsetWidth || 220;
+    crossTip.style.left = Math.min(crossGeom.w - otw - 8, Math.max(8, x + 14)) + 'px';
+    crossTip.style.top = '18px';
+  }
+
+  function hideCrossTip() {
+    if (crossTip) crossTip.style.display = 'none';
+  }
+
+  if (crossSize && crossWorkers) {
+    crossSize.addEventListener('input', () => { updateCross(); hideCrossTip(); });
+    crossWorkers.addEventListener('input', () => { updateCross(); hideCrossTip(); });
+    crossChart.addEventListener('pointermove', showCrossTip);
+    crossChart.addEventListener('pointerleave', hideCrossTip);
+    updateCross();
+  }
+
+  // ---- (b) MPI launch simulation: 16 ranks, P active, rest asleep ------
+  const mpiRanks = $('mpiRanks');
+  const mpiText = $('mpiText');
+  const mpiStepCount = $('mpiStepCount');
+  const mpiPrev = $('mpiPrev');
+  const mpiNext = $('mpiNext');
+  const mpiPlay = $('mpiPlay');
+  const mpiProcessButtons = Array.from(document.querySelectorAll('[data-mpi-p]'));
+  const MPI_TOTAL_RANKS = 16;
+  const MPI_STEPS = 5;
+  let mpiP = 4;
+  let mpiStep = 0;
+  let mpiTimer = null;
+
+  function stopMpiPlay() {
+    if (mpiTimer !== null) {
+      clearInterval(mpiTimer);
+      mpiTimer = null;
+    }
+    if (mpiPlay) {
+      mpiPlay.textContent = 'Play';
+      mpiPlay.setAttribute('aria-pressed', 'false');
+    }
+  }
+
+  function startMpiPlay() {
+    if (mpiStep >= MPI_STEPS - 1) mpiStep = 0;
+    renderMpiSim();
+    mpiPlay.textContent = 'Pause';
+    mpiPlay.setAttribute('aria-pressed', 'true');
+    mpiTimer = setInterval(() => {
+      if (mpiStep >= MPI_STEPS - 1) {
+        stopMpiPlay();
+        return;
+      }
+      mpiStep += 1;
+      renderMpiSim();
+      if (mpiStep >= MPI_STEPS - 1) stopMpiPlay();
+    }, 1400);
+  }
+
+  function renderMpiSim() {
+    if (!mpiRanks) return;
+    mpiStepCount.textContent = 'Step ' + (mpiStep + 1) + ' of ' + MPI_STEPS;
+    mpiPrev.disabled = mpiStep === 0;
+    mpiNext.disabled = mpiStep === MPI_STEPS - 1;
+    mpiRanks.textContent = '';
+
+    if (!state.n || !state.hist) {
+      mpiText.textContent = 'Load an image above to drive this simulation with its real histogram.';
+      return;
+    }
+
+    const n = state.n;
+    const hist = state.hist;
+    const px = splitCounts(n, mpiP);
+    const binSplit = splitCounts(256, mpiP);
+    const totals = [];
+    for (let r = 0; r < mpiP; r++) {
+      let total = 0;
+      for (let b = 0; b < binSplit.counts[r]; b++) total += hist[binSplit.displs[r] + b];
+      totals.push(total);
+    }
+    const offsets = [];
+    let running = 0;
+    for (let r = 0; r < mpiP; r++) { offsets.push(running); running += totals[r]; }
+
+    // local histograms for the active ranks (real counts from the loaded image)
+    let localNonZero = null;
+    if (mpiStep === 1) {
+      localNonZero = [];
+      for (let r = 0; r < mpiP; r++) {
+        const h = new Uint32Array(256);
+        const start = px.displs[r], end = start + px.counts[r];
+        for (let i = start; i < end; i++) h[state.gray[i]] += 1;
+        let nz = 0;
+        for (let v = 0; v < 256; v++) if (h[v] > 0) nz += 1;
+        localNonZero.push(nz);
+      }
+    }
+
+    for (let r = 0; r < MPI_TOTAL_RANKS; r++) {
+      const tile = document.createElement('div');
+      const active = r < mpiP;
+      tile.className = 'rank ' + (active ? 'active' : 'idle');
+      const name = document.createElement('div');
+      name.className = 'r-name';
+      name.textContent = 'Rank ' + r;
+      tile.append(name);
+      const stateEl = document.createElement('div');
+      stateEl.className = 'r-state';
+      const detail = document.createElement('div');
+      detail.className = 'r-detail';
+      if (!active) {
+        stateEl.textContent = 'sleeping';
+        detail.textContent = 'MPI_Ibarrier';
+      } else if (mpiStep === 0) {
+        stateEl.textContent = 'Scatterv';
+        detail.textContent = px.counts[r].toLocaleString('en-US') + ' px · [' +
+          px.displs[r].toLocaleString('en-US') + '–' + (px.displs[r] + px.counts[r] - 1).toLocaleString('en-US') + ']';
+      } else if (mpiStep === 1) {
+        stateEl.textContent = 'local hist';
+        detail.textContent = px.counts[r].toLocaleString('en-US') + ' px · ' + localNonZero[r] + ' bins used';
+      } else if (mpiStep === 2) {
+        stateEl.textContent = 'bin block';
+        const d0 = binSplit.displs[r], c = binSplit.counts[r];
+        detail.textContent = 'bins [' + d0 + '–' + (d0 + c - 1) + '] · Exscan ' + offsets[r].toLocaleString('en-US');
+      } else if (mpiStep === 3) {
+        stateEl.textContent = 'LUT block';
+        const d0 = binSplit.displs[r], c = binSplit.counts[r];
+        const firstLocal = hist[d0];
+        const lutFirst = Math.floor((255 * (offsets[r] + firstLocal)) / n);
+        const lutLast = Math.floor((255 * (offsets[r] + totals[r])) / n);
+        detail.textContent = 'bins [' + d0 + '–' + (d0 + c - 1) + '] · LUT ' + lutFirst + ' → ' + lutLast;
+      } else {
+        stateEl.textContent = r === 0 ? 'Gatherv → rank 0' : 'remap';
+        detail.textContent = bytesFmt(px.counts[r]) + ' px';
+      }
+      tile.append(stateEl, detail);
+      if (!active) tile.classList.add('asleep');
+      mpiRanks.append(tile);
+    }
+
+    const texts = [
+      'MPI_Scatterv sends each active rank a contiguous chunk of pixels (1 byte per pixel; counts and displacements differ by at most one when N is not divisible by P). ' +
+        (mpiP < MPI_TOTAL_RANKS
+          ? 'Ranks ' + mpiP + '–15 are outside the ' + mpiP + '-process sub-communicator and stay asleep on an MPI_Ibarrier.'
+          : 'All 16 ranks are active in this sub-communicator — none are asleep for this run.'),
+      'Each active rank builds a private 256-bin histogram of its chunk; MPI_Allreduce(MPI_SUM) merges them into the global histogram on every active rank — the whole image\'s ' + n.toLocaleString('en-US') + ' pixels are now counted everywhere. The 256 bins are split into ' + mpiP + ' contiguous blocks, one per rank.',
+      'Each rank owns its block of bins, computes the local prefix, and MPI_Exscan gives it the sum of all previous blocks as its offset (undefined on rank 0, set to 0). Idle ranks are still sleeping on the Ibarrier — they never pollute the timing.',
+      'Each rank adds its Exscan offset, normalizes its bin block to LUT values with floor(255 × cumulative / N), and MPI_Allgatherv assembles the full 256-entry LUT on every active rank.',
+      'Every rank remaps its local pixels through the LUT; MPI_Gatherv collects the mapped output on rank 0. In the real repo this is repeated one warm-up plus 200 timed runs per process count, reporting the slowest rank\'s mean time.',
+    ];
+    mpiText.textContent = texts[mpiStep];
+  }
+
+  function bytesFmt(c) {
+    return c.toLocaleString('en-US');
+  }
+
+  mpiProcessButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      stopMpiPlay();
+      mpiP = Number(btn.dataset.mpiP);
+      mpiStep = 0;
+      mpiProcessButtons.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      renderMpiSim();
+    });
+  });
+  if (mpiPrev) {
+    mpiPrev.addEventListener('click', () => {
+      stopMpiPlay();
+      if (mpiStep > 0) { mpiStep -= 1; renderMpiSim(); }
+    });
+  }
+  if (mpiNext) {
+    mpiNext.addEventListener('click', () => {
+      stopMpiPlay();
+      if (mpiStep < MPI_STEPS - 1) { mpiStep += 1; renderMpiSim(); }
+    });
+  }
+  if (mpiPlay) {
+    mpiPlay.addEventListener('click', () => {
+      if (mpiTimer !== null) stopMpiPlay();
+      else startMpiPlay();
+    });
+  }
+
+  let v2ResizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(v2ResizeTimer);
+    v2ResizeTimer = setTimeout(() => {
+      drawCross();
+      hideCrossTip();
+    }, 120);
+  });
+
+  renderMpiSim();
+
 })();
