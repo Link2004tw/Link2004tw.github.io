@@ -72,6 +72,12 @@
               <input type="range" id="threshold" min="20" max="90" step="1" value="50">
               <output for="threshold" id="thresholdOut" class="slider-val">50%</output>
             </div>
+            <div class="control-row">
+              <span class="control-label">Your image</span>
+              <label class="btn btn-file" for="customUpload">Upload a puzzle image</label>
+              <input type="file" id="customUpload" accept="image/png,image/jpeg,image/webp" class="sr-only">
+              <span class="muted small" id="uploadNote"></span>
+            </div>
           </div>
 
           <div class="pipeline-grid">
@@ -81,6 +87,7 @@
                 <button type="button" class="seg-btn" data-stage="edges" aria-pressed="false">2 · Canny</button>
                 <button type="button" class="seg-btn" data-stage="masked" aria-pressed="false">3 · Grid ∩ edges</button>
                 <button type="button" class="seg-btn" data-stage="density" aria-pressed="false">4 · Density test</button>
+                <button type="button" class="seg-btn" data-stage="fft" aria-pressed="false">5 · FFT sizing</button>
               </div>
               <div class="main-canvas-wrap">
                 <canvas id="mainCanvas" width="448" height="448" aria-label="Pipeline stage output"></canvas>
@@ -103,6 +110,16 @@
               </div>
               <ul class="chips" id="resultChips" aria-live="polite"></ul>
             </aside>
+          </div>
+
+          <div class="vote-section" aria-labelledby="vote-heading">
+            <h3 id="vote-heading">Grid-size vote — the repo's second opinion</h3>
+            <p class="muted small">The repository runs three detectors — Hough-line grid detection, contour
+              counting and connected components — and takes a majority vote; a second, simpler method
+              scores each candidate grid by edge density. This page implements four in-browser variants
+              of that vote, live on the current sample:</p>
+            <div class="vote-grid" id="voteGrid" aria-live="polite"></div>
+            <p class="disclaimer muted small" id="voteNote"></p>
           </div>
 
           <div class="crops">

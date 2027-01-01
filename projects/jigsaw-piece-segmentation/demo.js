@@ -354,6 +354,7 @@
     edges: 'Canny (low 50, high 180) on the invert-padded image. Edges from the cartoon picture are everywhere — the real boundaries are buried among them.',
     masked: 'Edges ANDed with the candidate grid at the finest 8×8 spacing (lines every 28 px), then closed with 1×5 and 5×1 kernels.',
     density: 'Each candidate line is kept only if its edge density is at least the threshold. Green = kept, red = rejected; the image frame is always kept.',
+    fft: 'Gradient magnitude projected onto columns and rows, then 1-D FFT (image resampled to 256×256 so 2×2 / 4×4 / 8×8 grid spacings land on bins k = 2 / 4 / 8). Sharp tile boundaries show up as a harmonic comb at multiples of the grid size; the vote card scores each candidate grid by the mean height of its first four harmonics (k, 2k, 3k, 4k) against the dashed spectral floor.',
   };
 
   function renderMain() {
@@ -384,6 +385,8 @@
         ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(mainCanvas.width, y); ctx.stroke();
       }
       ctx.globalAlpha = 1;
+    } else if (state.stage === 'fft') {
+      renderFftStage(ctx);
     } else if (state.stage === 'input') {
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(state.sampleCanvas, 0, 0, mainCanvas.width, mainCanvas.height);
@@ -392,7 +395,11 @@
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(c, 0, 0, mainCanvas.width, mainCanvas.height);
     }
-    stageCaption.textContent = CAPTIONS[state.stage].replace('{n}', String(state.gridN));
+    if (!state.gridN && state.stage === 'input') {
+      stageCaption.textContent = 'Uploaded image, resized to fit 224×224. The pipeline runs on it exactly as on the generated samples; the true grid size is unknown.';
+    } else {
+      stageCaption.textContent = CAPTIONS[state.stage].replace('{n}', String(state.gridN));
+    }
   }
 
   function densityItem(d, axis) {
@@ -433,7 +440,7 @@
     const accY = state.dy.filter((d) => d.density >= state.threshold).length;
     const cols = accX + 1, rows = accY + 1;
     const chips = [
-      'Generated ' + state.gridN + '×' + state.gridN + ' sample',
+      state.gridN ? 'Generated ' + state.gridN + '×' + state.gridN + ' sample' : 'Uploaded image (224×224)',
       'threshold ' + Math.round(state.threshold * 100) + '%',
       'kept ' + cols + ' vertical · ' + rows + ' horizontal lines',
       cols * rows + ' pieces extracted',
@@ -578,4 +585,328 @@
   });
 
   loadSample(4);
+
+  // ---------------------------------------------------------------------
+  // v2 · FFT piece sizing + grid-size vote + custom upload
+  // ---------------------------------------------------------------------
+  const FFT_N = 256; // 224 zero-padded to 256 for a radix-2 FFT
+  const CANDIDATES = [2, 4, 8];
+
+  function fft1d(re, im, inverse) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = (inverse ? 2 : -2) * Math.PI / len;
+      const wr = Math.cos(ang), wi = Math.sin(ang);
+      for (let i = 0; i < n; i += len) {
+        let cr = 1, ci = 0;
+        for (let k = 0; k < len / 2; k++) {
+          const ur = re[i + k], ui = im[i + k];
+          const vr = re[i + k + len / 2] * cr - im[i + k + len / 2] * ci;
+          const vi = re[i + k + len / 2] * ci + im[i + k + len / 2] * cr;
+          re[i + k] = ur + vr; im[i + k] = ui + vi;
+          re[i + k + len / 2] = ur - vr; im[i + k + len / 2] = ui - vi;
+          const ncr = cr * wr - ci * wi;
+          ci = cr * wi + ci * wr; cr = ncr;
+        }
+      }
+    }
+  }
+
+  function fftProfiles() {
+    // Resample the current image to 256x256 so the generated samples' tile
+    // spacings (112/56/28 px -> 128/64/32 px) land on exact integer FFT bins
+    // k = 2, 4, 8. Project the gradient magnitude onto columns and rows, then
+    // FFT each 1-D projection: tile boundaries are periodic spikes, so the
+    // spectrum shows a harmonic comb at multiples of the grid size.
+    // This is a browser-side variant of the repo's frequency-domain sizing,
+    // not a port of its exact code.
+    const rc = document.createElement('canvas');
+    rc.width = FFT_N; rc.height = FFT_N;
+    const rctx = rc.getContext('2d', { willReadFrequently: true });
+    rctx.imageSmoothingEnabled = true;
+    rctx.drawImage(state.sampleCanvas, 0, 0, FFT_N, FFT_N);
+    const data = rctx.getImageData(0, 0, FFT_N, FFT_N).data;
+    const gray = new Uint8Array(FFT_N * FFT_N);
+    for (let i = 0, p = 0; i < FFT_N * FFT_N; i++, p += 4) {
+      gray[i] = Math.floor((data[p] + data[p + 1] + data[p + 2]) / 3);
+    }
+    const colE = new Float64Array(FFT_N), rowE = new Float64Array(FFT_N);
+    for (let y = 1; y < FFT_N - 1; y++) {
+      for (let x = 1; x < FFT_N - 1; x++) {
+        const gx = Math.abs(gray[y * FFT_N + x + 1] - gray[y * FFT_N + x - 1]);
+        const gy = Math.abs(gray[(y + 1) * FFT_N + x] - gray[(y - 1) * FFT_N + x]);
+        const m = Math.hypot(gx, gy);
+        colE[x] += m;
+        rowE[y] += m;
+      }
+    }
+    const re = new Float64Array(FFT_N), im = new Float64Array(FFT_N);
+    const spectrum = (vec) => {
+      re.set(vec); im.fill(0);
+      fft1d(re, im, false);
+      const prof = new Float64Array(FFT_N / 2);
+      for (let k = 0; k < FFT_N / 2; k++) prof[k] = re[k] * re[k] + im[k] * im[k];
+      return prof;
+    };
+    const profH = spectrum(colE); // horizontal periodicity (vertical tile lines)
+    const profV = spectrum(rowE); // vertical periodicity (horizontal tile lines)
+    const mean = (prof) => {
+      let s = 0;
+      for (let k = 2; k < 60; k++) s += prof[k];
+      return s / 58 || 1;
+    };
+    // Mean height of the first four harmonics (g, 2g, 3g, 4g) relative to
+    // the spectral floor. Fewer harmonics than a long comb keeps a coarse
+    // candidate (e.g. 2x2 over a 4x4 image) from collecting unrelated peaks.
+    const combScore = (prof, g) => {
+      const m = mean(prof);
+      let s = 0;
+      for (let k = g; k <= 4 * g; k += g) s += prof[k] / m;
+      return s / 4;
+    };
+    return { profH, profV, combScore, mean };
+  }
+
+  function nearestCandidate(v) {
+    let best = CANDIDATES[0], bd = Infinity;
+    for (const c of CANDIDATES) {
+      const d = Math.abs(v - c);
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best;
+  }
+
+  // --- detector 1: dark-line projection (Hough-style line counting) ---
+  function detectByLineProjection() {
+    const gray = grayscaleOf(state.sampleCanvas);
+    const dark = (v) => v < 90;
+    const colSums = new Float64Array(S), rowSums = new Float64Array(S);
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        if (dark(gray[y * S + x])) { colSums[x]++; rowSums[y]++; }
+      }
+    }
+    const strongLines = (sums) => {
+      let count = 0;
+      let inLine = false;
+      for (let x = 0; x < S; x++) {
+        const on = sums[x] > S * 0.55;
+        if (on && !inLine) { count++; inLine = true; }
+        if (!on) inLine = false;
+      }
+      return count;
+    };
+    const linesX = strongLines(colSums), linesY = strongLines(rowSums);
+    return nearestCandidate((linesX + linesY) / 2 + 1);
+  }
+
+  // --- detector 2: dominant connected region (components idea) ---
+  function detectByDominantRegion() {
+    const gray = grayscaleOf(state.sampleCanvas);
+    const seen = new Uint8Array(S * S);
+    let best = 0;
+    const stack = [];
+    for (let i = 0; i < S * S; i++) {
+      if (seen[i] || gray[i] < 90) continue;
+      let area = 0;
+      stack.push(i); seen[i] = 1;
+      while (stack.length) {
+        const p = stack.pop(); area++;
+        const px = p % S, py = (p - px) / S;
+        const push = (q) => { if (q >= 0 && q < S * S && !seen[q] && gray[q] >= 90) { seen[q] = 1; stack.push(q); } };
+        if (px > 0) push(p - 1);
+        if (px < S - 1) push(p + 1);
+        if (py > 0) push(p - S);
+        if (py < S - 1) push(p + S);
+      }
+      if (area > best) best = area;
+    }
+    return nearestCandidate(Math.round(S / Math.sqrt(best)));
+  }
+
+  // --- detector 3: FFT harmonic-comb score (the repo's spectrum method) ---
+  function detectByFft() {
+    const { profH, profV, combScore } = fftProfiles();
+    let best = null, bestScore = 0;
+    for (const g of CANDIDATES) {
+      const score = (combScore(profH, g) + combScore(profV, g)) / 2;
+      if (score > bestScore) { bestScore = score; best = g; }
+    }
+    // require the winning comb to stand clearly above the spectral floor
+    return bestScore >= 1.8 ? best : null;
+  }
+
+  // --- detector 4: density survivor at the current threshold ---
+  function detectByDensity() {
+    const passX = state.dx.filter((d) => d.density >= state.threshold).map((d) => d.i);
+    const passY = state.dy.filter((d) => d.density >= state.threshold).map((d) => d.i);
+    let best = null;
+    for (const g of CANDIDATES) {
+      const need = [];
+      for (let i = 1; i < g; i++) need.push((i * CELLS) / g);
+      const okX = need.every((i) => passX.includes(i));
+      const okY = need.every((i) => passY.includes(i));
+      if (okX && okY) best = g; // largest grid whose every interior line survives
+    }
+    return best;
+  }
+
+  function renderVotes() {
+    const host = document.getElementById('voteGrid');
+    if (!host) return;
+    const votes = [
+      { name: 'line projection', est: detectByLineProjection(), note: 'dark-line counting' },
+      { name: 'dominant region', est: detectByDominantRegion(), note: 'largest component' },
+      { name: 'FFT harmonic comb', est: detectByFft(), note: 'first 4 harmonics' },
+      { name: 'density survivor', est: detectByDensity(), note: 'lines ≥ threshold' },
+    ];
+    const counts = new Map();
+    votes.forEach((v) => { if (v.est !== null) counts.set(v.est, (counts.get(v.est) || 0) + 1); });
+    let majority = null, bestCount = 0;
+    counts.forEach((c, g) => { if (c > bestCount) { bestCount = c; majority = g; } });
+    host.textContent = '';
+    votes.forEach((v) => {
+      const card = document.createElement('div');
+      card.className = 'vote-card ' + (v.est === majority ? 'agree' : (v.est === null ? 'dissent' : ''));
+      const name = document.createElement('div');
+      name.className = 'v-name';
+      name.textContent = v.name + ' · ' + v.note;
+      const est = document.createElement('div');
+      est.className = 'v-est';
+      est.innerHTML = v.est === null ? '—' : v.est + '×' + v.est + ' <small>grid</small>';
+      card.append(name, est);
+      host.append(card);
+    });
+    const verdict = document.createElement('p');
+    verdict.className = 'vote-verdict';
+    verdict.innerHTML = majority === null
+      ? 'No majority — the detectors disagree on this image at this threshold.'
+      : 'Majority vote: <strong>' + majority + '×' + majority + '</strong> (' + bestCount + ' of ' + votes.length +
+        ' detectors' + (state.gridN === majority ? ' — matches the sample' : '') + ').';
+    host.append(verdict);
+    const note = document.getElementById('voteNote');
+    if (note) {
+      let msg;
+      if (!state.gridN) {
+        msg = majority === null
+          ? 'Your uploaded image: the detectors disagree at this threshold — the true grid size is unknown.'
+          : 'Your uploaded image votes ' + majority + '×' + majority + ' (' + bestCount + ' of ' + votes.length +
+            ' detectors) — the true grid size is unknown, so this is an estimate, not a verified result.';
+      } else {
+        msg = state.gridN === majority
+          ? 'The vote agrees with the generated sample (true grid ' + state.gridN + '×' + state.gridN + ').'
+          : 'The vote says ' + majority + '×' + majority + ' while the sample was generated at ' + state.gridN +
+            '×' + state.gridN + ' — try moving the density threshold, or upload your own image.';
+      }
+      note.textContent = msg + ' Estimates recompute on every sample, threshold and upload change.';
+    }
+  }
+
+  function renderFftStage(ctx) {
+    const { profH, profV, mean } = fftProfiles();
+    const W = mainCanvas.width, H = mainCanvas.height;
+    const pad = 34;
+    const plotW = W - pad * 2, plotH = (H - pad * 3) / 2;
+    ctx.fillStyle = '#0B0F1E';
+    ctx.fillRect(0, 0, W, H);
+    ctx.font = '11px ui-monospace, monospace';
+
+    const drawProfile = (prof, y0, label) => {
+      let max = 0;
+      for (let k = 2; k < 60; k++) max = Math.max(max, prof[k]);
+      const floor = mean(prof);
+      const x0 = pad, x1 = W - pad;
+      ctx.strokeStyle = 'rgba(255,255,255,.14)';
+      ctx.beginPath();
+      ctx.moveTo(x0, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + plotH); ctx.lineTo(x0, y0 + plotH);
+      ctx.stroke();
+      // spectral floor line (mean power)
+      const floorY = y0 + plotH - (Math.log10(1 + floor) / Math.log10(1 + max)) * plotH;
+      ctx.strokeStyle = 'rgba(255,255,255,.22)';
+      ctx.setLineDash([2, 3]);
+      ctx.beginPath(); ctx.moveTo(x0, floorY); ctx.lineTo(x1, floorY); ctx.stroke();
+      ctx.setLineDash([]);
+      const grad = ctx.createLinearGradient(0, y0, 0, y0 + plotH);
+      grad.addColorStop(0, '#A78BFA');
+      grad.addColorStop(1, 'rgba(124,92,255,.25)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0 + plotH);
+      for (let k = 2; k < 60; k++) {
+        const x = x0 + ((k - 2) / 58) * plotW;
+        const y = y0 + plotH - (Math.log10(1 + prof[k]) / Math.log10(1 + max)) * plotH;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(x1, y0 + plotH);
+      ctx.closePath();
+      ctx.fill();
+      // mark the candidate grid frequencies k = 2, 4, 8
+      const names = { 2: '2×2', 4: '4×4', 8: '8×8' };
+      for (const k of CANDIDATES) {
+        const x = x0 + ((k - 2) / 58) * plotW;
+        ctx.strokeStyle = 'rgba(52,211,153,.55)';
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y0 + plotH); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#A7F3D0';
+        ctx.fillText(names[k], x + 2, y0 + plotH - 4);
+      }
+      ctx.fillStyle = '#6F7B9C';
+      ctx.fillText(label, x0, y0 - 6);
+    };
+    drawProfile(profH, pad + 12, 'column-projection FFT (vertical tile lines) — k bins 2..59');
+    drawProfile(profV, pad * 2 + plotH + 24, 'row-projection FFT (horizontal tile lines) — k bins 2..59');
+  }
+
+  // --- custom upload through the same pipeline ---
+  const customUpload = document.getElementById('customUpload');
+  if (customUpload) {
+    customUpload.addEventListener('change', async () => {
+      const file = customUpload.files && customUpload.files[0];
+      customUpload.value = '';
+      const note = document.getElementById('uploadNote');
+      if (!file) return;
+      try {
+        const img = await new Promise((res, rej) => {
+          const i = new Image();
+          i.onload = () => res(i);
+          i.onerror = () => rej(new Error('bad image'));
+          i.src = URL.createObjectURL(file);
+        });
+        const c = document.createElement('canvas');
+        c.width = S; c.height = S;
+        const cx = c.getContext('2d', { willReadFrequently: true });
+        cx.fillStyle = '#18233f';
+        cx.fillRect(0, 0, S, S);
+        const scale = Math.min(S / img.width, S / img.height);
+        cx.drawImage(img, (S - img.width * scale) / 2, (S - img.height * scale) / 2,
+          img.width * scale, img.height * scale);
+        URL.revokeObjectURL(img.src);
+        state.sampleCanvas = c;
+        state.gridN = 0; // unknown for uploads
+        state.selectedCrop = 0;
+        runPipeline();
+        state.stage = 'input';
+        stageButtons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.stage === 'input')));
+        updateAll();
+        if (note) note.textContent = 'Loaded "' + file.name + '" — the pipeline ran on your image; results depend on the image, no accuracy is claimed.';
+      } catch (e) {
+        if (note) note.textContent = 'Could not load that image.';
+      }
+    });
+  }
+
+  const originalUpdateAll = updateAll;
+  updateAll = function () {
+    originalUpdateAll();
+    renderVotes();
+  };
+  renderVotes(); // initial sample was loaded before the wrapper existed
+
 })();
